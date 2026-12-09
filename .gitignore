@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets
+.env
+*.key
+credentials*.json
+token*.json
+
+# Personal financial data
+data/private/
+*.pdf
+*.csv
+!tests/fixtures/**/*.csv
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
