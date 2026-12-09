@@ -21,3 +21,6 @@ data/private/
 .DS_Store
 .vscode/
 .idea/
+
+# Throwaway exploration scripts
+scratch/
