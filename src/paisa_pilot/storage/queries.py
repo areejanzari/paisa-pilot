@@ -25,6 +25,15 @@ class StoredTransaction:
     amount_paise: int
     balance_paise: int | None
     narration: str
+    category: str | None
+
+
+@dataclass(frozen=True)
+class CategoryTotal:
+    category: str  # 'uncategorised' for rows the categoriser has not filled yet
+    direction: str
+    transactions: int
+    total_paise: int
 
 
 def list_accounts(conn: Connection) -> list[AccountSummary]:
@@ -48,7 +57,9 @@ def list_accounts(conn: Connection) -> list[AccountSummary]:
             .where(transactions.c.balance_paise.is_not(None))
             .ext(distinct_on(transactions.c.account))
             .order_by(
-                transactions.c.account, transactions.c.txn_date.desc(), transactions.c.id.desc()
+                transactions.c.account,
+                transactions.c.txn_date.desc(),
+                transactions.c.id.desc(),
             )
         ).all()
     )
@@ -69,6 +80,7 @@ def get_transactions(
             transactions.c.amount_paise,
             transactions.c.balance_paise,
             transactions.c.narration,
+            transactions.c.category,
         )
         .where(
             transactions.c.account == account,
@@ -78,3 +90,27 @@ def get_transactions(
         .limit(limit)
     ).all()
     return [StoredTransaction(*row) for row in rows]
+
+
+def totals_by_category(
+    conn: Connection, start: date, end: date, account: str | None = None
+) -> list[CategoryTotal]:
+    """Count and total per category and direction between two dates (inclusive).
+
+    Added up by the database in whole paise, so the totals are exact. Every account is
+    included unless one is given. Largest totals first within each direction.
+    """
+    category = func.coalesce(transactions.c.category, "uncategorised")
+    total = func.sum(transactions.c.amount_paise)
+    query = (
+        select(category, transactions.c.direction, func.count(), total)
+        .where(transactions.c.txn_date.between(start, end))
+        .group_by(category, transactions.c.direction)
+        .order_by(transactions.c.direction, total.desc(), category)
+    )
+    if account is not None:
+        query = query.where(transactions.c.account == account)
+    return [
+        CategoryTotal(name, direction, count, int(paise))
+        for name, direction, count, paise in conn.execute(query)
+    ]
