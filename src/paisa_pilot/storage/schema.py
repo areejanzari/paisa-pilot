@@ -17,7 +17,6 @@ from sqlalchemy import (
     func,
 )
 
-# Predictable constraint names, so later migrations can refer to them.
 metadata = MetaData(
     naming_convention={
         "pk": "pk_%(table_name)s",
@@ -55,11 +54,13 @@ transactions = Table(
     Column("direction", String(6), nullable=False),
     Column("amount_paise", BigInteger, nullable=False),
     Column("balance_paise", BigInteger),
-    # 1 for the first identical row on a day, 2 for the second, and so on.
     Column("occurrence", Integer, nullable=False),
+    Column("category", String(32)),
+    Column("category_source", String(8)),
     CheckConstraint("amount_paise > 0", name="amount_positive"),
     CheckConstraint("direction IN ('debit', 'credit')", name="direction"),
-    # The same real transaction appearing in two overlapping statements is stored once.
+    CheckConstraint("category_source IN ('llm', 'user')", name="category_source"),
+    CheckConstraint("(category IS NULL) = (category_source IS NULL)", name="category_has_source"),
     UniqueConstraint(
         "account",
         "txn_date",
