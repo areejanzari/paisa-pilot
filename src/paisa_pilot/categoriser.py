@@ -1,0 +1,189 @@
+"""Give every stored transaction a spending category.
+
+Order of decisions for a transaction without a category:
+1. An earlier decision for the same payee is reused (a 'user' correction wins over 'llm').
+2. Otherwise the model is asked, once per payee, with the narration masked.
+Rows with category_source 'user' are never changed.
+"""
+
+import argparse
+import re
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+
+from sqlalchemy import Connection, select, update
+
+from paisa_pilot.db import get_engine
+from paisa_pilot.mcp.masking import mask_text
+from paisa_pilot.storage.schema import transactions
+
+
+class Category(StrEnum):
+    SALARY = "salary"
+    INTEREST = "interest"
+    REFUND = "refund"
+    FOOD = "food"
+    GROCERIES = "groceries"
+    SHOPPING = "shopping"
+    TRAVEL = "travel"
+    FUEL = "fuel"
+    BILLS = "bills"
+    RENT = "rent"
+    EMI = "emi"
+    INVESTMENT = "investment"
+    INSURANCE = "insurance"
+    HEALTH = "health"
+    EDUCATION = "education"
+    ENTERTAINMENT = "entertainment"
+    CASH = "cash"
+    CHARGES = "charges"
+    PERSON_TRANSFER = "person_transfer"
+    UNKNOWN = "unknown"
+
+
+# Money coming in. A debit labelled with one of these is a model mistake.
+CREDIT_ONLY = {Category.SALARY, Category.INTEREST, Category.REFUND}
+
+
+@dataclass(frozen=True)
+class Item:
+    """What the model is shown for one payee: an id, the direction and the masked narration."""
+
+    id: int
+    direction: str
+    text: str
+
+
+# Takes items, returns a category for each id it could decide. Missing ids stay empty.
+Classify = Callable[[list[Item]], dict[int, Category]]
+
+
+@dataclass
+class CategoriseResult:
+    from_earlier: int = 0  # reused an earlier decision for the same payee
+    from_model: int = 0  # decided by the model in this run
+    left_empty: int = 0  # the model gave no answer; tried again on the next run
+
+
+def payee_key(narration: str, direction: str) -> str:
+    """The same payee gives the same key, whatever the date or reference number.
+
+    Digits are dropped (reference numbers, phone numbers, account numbers), then case and
+    punctuation. 'UPI/DR/123456/SHOP/...' and 'UPI/DR/987654/SHOP/...' match.
+    """
+    text = re.sub(r"\d+", "", narration.upper())
+    text = re.sub(r"[^A-Z]+", " ", text).strip()
+    return f"{direction}:{text}"
+
+
+def checked(category: Category, direction: str) -> Category:
+    """A credit-only category on a debit is not trusted."""
+    if direction == "debit" and category in CREDIT_ONLY:
+        return Category.UNKNOWN
+    return category
+
+
+def categorise(
+    conn: Connection, classify: Classify, account: str | None = None, batch_size: int = 25
+) -> CategoriseResult:
+    """Fill the empty categories, on the caller's connection."""
+    query = select(
+        transactions.c.id,
+        transactions.c.narration,
+        transactions.c.direction,
+        transactions.c.category,
+        transactions.c.category_source,
+    ).order_by(transactions.c.id)
+    if account is not None:
+        query = query.where(transactions.c.account == account)
+    rows = conn.execute(query).all()
+
+    # Earlier decisions per payee. 'user' rows are applied last so they win.
+    decided: dict[str, tuple[str, str]] = {}
+    for source in ("llm", "user"):
+        for row in rows:
+            if row.category_source == source:
+                decided[payee_key(row.narration, row.direction)] = (row.category, source)
+
+    # Rows still empty, grouped by payee so each payee is decided once.
+    waiting: dict[str, list[int]] = {}
+    first_row = {}
+    for row in rows:
+        if row.category is None:
+            key = payee_key(row.narration, row.direction)
+            waiting.setdefault(key, []).append(row.id)
+            first_row.setdefault(key, row)
+
+    result = CategoriseResult()
+    to_ask = []
+    for key, ids in waiting.items():
+        if key in decided:
+            category, source = decided[key]
+            _store(conn, ids, category, source)
+            result.from_earlier += len(ids)
+        else:
+            row = first_row[key]
+            to_ask.append((key, Item(row.id, row.direction, mask_text(row.narration))))
+
+    for start in range(0, len(to_ask), batch_size):
+        batch = to_ask[start : start + batch_size]
+        answers = classify([item for _, item in batch])
+        for key, item in batch:
+            ids = waiting[key]
+            if item.id not in answers:
+                result.left_empty += len(ids)
+                continue
+            _store(conn, ids, checked(answers[item.id], item.direction), "llm")
+            result.from_model += len(ids)
+    return result
+
+
+def _store(conn: Connection, ids: list[int], category: str, source: str) -> None:
+    # 'category IS NULL' again here, so a row set in the meantime is never overwritten.
+    conn.execute(
+        update(transactions)
+        .where(transactions.c.id.in_(ids), transactions.c.category.is_(None))
+        .values(category=category, category_source=source)
+    )
+
+
+def category_counts(conn: Connection, account: str | None = None) -> Counter[str]:
+    """How many transactions each category has. Counts only, safe to share."""
+    query = select(transactions.c.category)
+    if account is not None:
+        query = query.where(transactions.c.account == account)
+    return Counter(row.category or "(empty)" for row in conn.execute(query))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Categorise stored transactions.")
+    parser.add_argument("--account", help="only this account label, e.g. jio-savings")
+    args = parser.parse_args(argv)
+
+    # Imported here so the rest of this module works without LangChain or an API key.
+    from paisa_pilot.llm_classifier import MissingSettings, openai_classifier
+
+    try:
+        classify = openai_classifier()
+    except MissingSettings as error:
+        print(f"cannot start: {error}")
+        return 2
+
+    # One database transaction: if the model call fails halfway, nothing is half-saved.
+    with get_engine().begin() as conn:
+        result = categorise(conn, classify, args.account)
+        counts = category_counts(conn, args.account)
+
+    print(
+        f"reused: {result.from_earlier}  model: {result.from_model}  "
+        f"left empty: {result.left_empty}"
+    )
+    for category, count in counts.most_common():
+        print(f"  {category}: {count}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
