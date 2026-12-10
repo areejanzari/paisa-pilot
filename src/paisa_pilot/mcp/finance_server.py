@@ -6,10 +6,10 @@ from datetime import date
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
+from mcp.types import ToolAnnotations
 from pydantic import BaseModel
 from sqlalchemy import Connection
 
-from mcp.types import ToolAnnotations
 from paisa_pilot.db import get_engine
 from paisa_pilot.storage import queries
 

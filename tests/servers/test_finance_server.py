@@ -4,8 +4,8 @@ from datetime import date
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from paisa_pilot.mcp.finance_server import build_finance_server, rupees
 
+from paisa_pilot.mcp.finance_server import build_finance_server, rupees
 from paisa_pilot.parsers.bank.models import Direction, StatementSummary, Transaction
 from paisa_pilot.parsers.bank.statement import StatementResult, Status
 from paisa_pilot.storage.repository import save_statement
