@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from paisa_pilot.parsers.bank.layout import Line, Word
 from paisa_pilot.parsers.bank.summary import LABELS, _value_below, read_period, read_summary
 
@@ -170,36 +172,37 @@ def test_no_two_labels_of_equal_length_can_claim_the_same_words():
             assert not overlaps, f"{a} ({name_a}) and {b} ({name_b}) can overlap"
 
 
-def jio_style_summary() -> list[Line]:
-    """A summary whose labels are split over two lines, with values on a third.
+def two_line_header_summary(value_gap: float) -> list[Line]:
+    """A summary whose labels are split over two lines, with values below them.
 
-    Shaped like a real statement's layout; every number here is invented.
+    Invented layout: six columns, each label centred over its value. `value_gap` is
+    the distance from the lower label line down to the value line.
     """
-    columns = [40, 120, 200, 280, 360, 440]  # left edge of each column
-    upper = ["OPENING", "TOTAL", "TOTAL", "NO.OF", "NO.OF", "CLOSING"]
-    lower = ["BALANCE", "WITHDRAWALS", "DEPOSITS", "WITHDRAWALS", "DEPOSITS", "BALANCE"]
-    values = ["10000.00", "1,700.00", "1,000.00", "3", "1", "9,300.00"]
+    upper_top, lower_top = 100.0, 110.0
+    columns = [
+        ("OPENING", "BALANCE", "10,000.00"),
+        ("TOTAL", "WITHDRAWALS", "1,700.00"),
+        ("TOTAL", "DEPOSITS", "1,000.00"),
+        ("NO.OF", "WITHDRAWALS", "3"),
+        ("NO.OF", "DEPOSITS", "1"),
+        ("CLOSING", "BALANCE", "9,300.00"),
+    ]
+
+    def centred(text: str, centre: float, top: float) -> Word:
+        half = 2.5 * len(text)
+        return Word(text, centre - half, centre + half, top, 0)
+
+    centres = [80 + 90 * i for i in range(len(columns))]
+    rows = [(upper_top, 0), (lower_top, 1), (lower_top + value_gap, 2)]
     return [
-        Line(
-            0,
-            326,
-            [Word(t, x, x + 5 * len(t), 326, 0) for t, x in zip(upper, columns, strict=True)],
-        ),
-        Line(
-            0,
-            336,
-            [Word(t, x, x + 5 * len(t), 336, 0) for t, x in zip(lower, columns, strict=True)],
-        ),
-        Line(
-            0,
-            348,
-            [Word(t, x, x + 5 * len(t), 348, 0) for t, x in zip(values, columns, strict=True)],
-        ),
+        Line(0, top, [centred(col[part], c, top) for col, c in zip(columns, centres, strict=True)])
+        for top, part in rows
     ]
 
 
-def test_reads_a_summary_whose_labels_are_split_over_two_lines():
-    read = read_summary(jio_style_summary(), [])
+@pytest.mark.parametrize("value_gap", [12.0, 20.0, 28.0])
+def test_reads_a_summary_whose_labels_are_split_over_two_lines(value_gap):
+    read = read_summary(two_line_header_summary(value_gap), [])
 
     assert read.conflicts == []
     assert read.summary.opening_balance_paise == 1_000_000
@@ -210,19 +213,27 @@ def test_reads_a_summary_whose_labels_are_split_over_two_lines():
     assert read.summary.closing_balance_paise == 930_000
 
 
+def test_values_too_far_below_a_two_line_header_are_not_used():
+    read = read_summary(two_line_header_summary(value_gap=60.0), [])
+
+    assert read.summary.opening_balance_paise is None
+
+
 def test_a_two_line_table_header_adds_nothing_and_conflicts_with_nothing():
     upper = line(384, "TRANSACTION", "VALUE", "NARRATION", "WITHDRAWALS", "DEPOSITS", "CLOSING")
     lower = line(394, "DATE", "DATE", "", "", "", "BALANCE")
     lower.words = [w for w in lower.words if w.text]
     first_txn = line(410, "01-12-2026", "01-12-2026", "UPI", "500.00", "", "9,500.00")
 
-    read = read_summary([*jio_style_summary(), upper, lower, first_txn], [first_txn])
+    read = read_summary([*two_line_header_summary(20.0), upper, lower, first_txn], [first_txn])
 
     assert read.conflicts == []
     assert read.summary.closing_balance_paise == 930_000
 
 
 def test_a_line_above_a_table_header_is_not_stacked_into_it():
+    # 'Opening Balance' sits right above the table header. Stacking the two would turn
+    # 'Withdrawals' and 'Deposits' into labels and lose the opening balance.
     opening = line(50, "Opening", "Balance", "10,000.00", step=50)
     header = line(64, "Date", "Value", "Narration", "Withdrawals", "Deposits", "Balance")
 

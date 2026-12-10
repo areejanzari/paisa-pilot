@@ -9,6 +9,8 @@ from paisa_pilot.parsers.bank.models import StatementSummary
 from paisa_pilot.parsers.bank.roles import balance_of
 from paisa_pilot.parsers.bank.rows import leading_date
 
+# Summary labels vary far less between banks than table headers do, and everything
+# read here is only used to cross-check the transactions, never to build them.
 LABELS: dict[str, tuple[str, ...]] = {
     "opening_balance_paise": ("opening balance", "opening bal"),
     "closing_balance_paise": ("closing balance", "closing bal"),
@@ -20,10 +22,10 @@ LABELS: dict[str, tuple[str, ...]] = {
 COUNT_FIELDS = {"withdrawal_count", "deposit_count"}
 BALANCE_FIELDS = {"opening_balance_paise", "closing_balance_paise"}
 
-
+# Whole-label lookup, for header cells stacked over two lines (see stack_cells).
 PHRASES = {label: field_name for field_name, labels in LABELS.items() for label in labels}
 
-
+# Longest labels first, so "total debits" is matched before "debits" can be.
 _ORDERED = sorted(
     ((field_name, label.split()) for field_name, labels in LABELS.items() for label in labels),
     key=lambda item: -len(item[1]),
@@ -189,12 +191,11 @@ def read_summary(
             if len(stacked) > len(matches):
                 skip.add(index + 1)
                 for field_name, center in stacked:
-                    record(
-                        field_name,
-                        _value_below(
-                            field_name, center, line, following[1:], max_gap, max_distance
-                        ),
+                    # The label ends on the lower line, so measure the gap from there.
+                    value = _value_below(
+                        field_name, center, below, following[1:], max_gap, max_distance
                     )
+                    record(field_name, value)
                 continue
 
         for i, match in enumerate(matches):
