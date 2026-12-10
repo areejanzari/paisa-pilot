@@ -53,6 +53,15 @@ def reconcile(
                 f"closing = {summary.closing_balance_paise}",
             )
         )
+    balances = [t.balance_paise for t in transactions if t.balance_paise is not None]
+    if summary.closing_balance_paise is not None and balances:
+        checks.append(
+            Check(
+                "closing balance",
+                balances[-1] == summary.closing_balance_paise,
+                f"last row {balances[-1]}, printed closing {summary.closing_balance_paise}",
+            )
+        )
     for name, printed, actual in (
         ("total withdrawals", summary.total_withdrawals_paise, sum(debits)),
         ("total deposits", summary.total_deposits_paise, sum(credits)),

@@ -168,3 +168,64 @@ def test_no_two_labels_of_equal_length_can_claim_the_same_words():
                 continue
             overlaps = [k for k in range(1, len(a) + 1) if a[-k:] == b[:k]]
             assert not overlaps, f"{a} ({name_a}) and {b} ({name_b}) can overlap"
+
+
+def jio_style_summary() -> list[Line]:
+    """A summary whose labels are split over two lines, with values on a third.
+
+    Shaped like a real statement's layout; every number here is invented.
+    """
+    columns = [40, 120, 200, 280, 360, 440]  # left edge of each column
+    upper = ["OPENING", "TOTAL", "TOTAL", "NO.OF", "NO.OF", "CLOSING"]
+    lower = ["BALANCE", "WITHDRAWALS", "DEPOSITS", "WITHDRAWALS", "DEPOSITS", "BALANCE"]
+    values = ["10000.00", "1,700.00", "1,000.00", "3", "1", "9,300.00"]
+    return [
+        Line(
+            0,
+            326,
+            [Word(t, x, x + 5 * len(t), 326, 0) for t, x in zip(upper, columns, strict=True)],
+        ),
+        Line(
+            0,
+            336,
+            [Word(t, x, x + 5 * len(t), 336, 0) for t, x in zip(lower, columns, strict=True)],
+        ),
+        Line(
+            0,
+            348,
+            [Word(t, x, x + 5 * len(t), 348, 0) for t, x in zip(values, columns, strict=True)],
+        ),
+    ]
+
+
+def test_reads_a_summary_whose_labels_are_split_over_two_lines():
+    read = read_summary(jio_style_summary(), [])
+
+    assert read.conflicts == []
+    assert read.summary.opening_balance_paise == 1_000_000
+    assert read.summary.total_withdrawals_paise == 170_000
+    assert read.summary.total_deposits_paise == 100_000
+    assert read.summary.withdrawal_count == 3
+    assert read.summary.deposit_count == 1
+    assert read.summary.closing_balance_paise == 930_000
+
+
+def test_a_two_line_table_header_adds_nothing_and_conflicts_with_nothing():
+    upper = line(384, "TRANSACTION", "VALUE", "NARRATION", "WITHDRAWALS", "DEPOSITS", "CLOSING")
+    lower = line(394, "DATE", "DATE", "", "", "", "BALANCE")
+    lower.words = [w for w in lower.words if w.text]
+    first_txn = line(410, "01-12-2026", "01-12-2026", "UPI", "500.00", "", "9,500.00")
+
+    read = read_summary([*jio_style_summary(), upper, lower, first_txn], [first_txn])
+
+    assert read.conflicts == []
+    assert read.summary.closing_balance_paise == 930_000
+
+
+def test_a_line_above_a_table_header_is_not_stacked_into_it():
+    opening = line(50, "Opening", "Balance", "10,000.00", step=50)
+    header = line(64, "Date", "Value", "Narration", "Withdrawals", "Deposits", "Balance")
+
+    read = read_summary([opening, header], [])
+
+    assert read.summary.opening_balance_paise == 1_000_000

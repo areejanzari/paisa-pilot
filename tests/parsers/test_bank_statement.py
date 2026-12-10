@@ -89,7 +89,7 @@ def test_a_closing_balance_that_does_not_match_fails_the_statement():
 
     assert result.status is Status.FAILED
     failed = [check.name for check in result.checks if not check.passed]
-    assert failed == ["balance"]
+    assert failed == ["balance", "closing balance"]
 
 
 def test_single_column_with_separate_dr_cr_words():
@@ -169,3 +169,19 @@ def test_row_problems_fail_the_statement_even_if_totals_match():
     checks = reconcile([], StatementSummary(), [Problem(3, "no amount")])
 
     assert decide(checks) is Status.FAILED
+
+
+def test_a_wrong_closing_balance_fails_even_without_an_opening_balance():
+    transactions = [
+        Transaction(
+            txn_date=date(2026, 11, 1),
+            narration="x",
+            direction=Direction.DEBIT,
+            amount_paise=500,
+            balance_paise=9_500,
+        )
+    ]
+
+    checks = reconcile(transactions, StatementSummary(closing_balance_paise=9_400), [])
+
+    assert [(c.name, c.passed) for c in checks] == [("rows", True), ("closing balance", False)]

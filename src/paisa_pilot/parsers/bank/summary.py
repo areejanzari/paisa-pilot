@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import takewhile
@@ -8,20 +9,21 @@ from paisa_pilot.parsers.bank.models import StatementSummary
 from paisa_pilot.parsers.bank.roles import balance_of
 from paisa_pilot.parsers.bank.rows import leading_date
 
-# Summary labels vary far less between banks than table headers do, and everything
-# read here is only used to cross-check the transactions, never to build them.
 LABELS: dict[str, tuple[str, ...]] = {
     "opening_balance_paise": ("opening balance", "opening bal"),
     "closing_balance_paise": ("closing balance", "closing bal"),
     "total_withdrawals_paise": ("total withdrawals", "total debits", "withdrawals", "debits"),
     "total_deposits_paise": ("total deposits", "total credits", "deposits", "credits"),
-    "withdrawal_count": ("dr count", "debit count", "no of debits"),
-    "deposit_count": ("cr count", "credit count", "no of credits"),
+    "withdrawal_count": ("dr count", "debit count", "no of debits", "no of withdrawals"),
+    "deposit_count": ("cr count", "credit count", "no of credits", "no of deposits"),
 }
 COUNT_FIELDS = {"withdrawal_count", "deposit_count"}
 BALANCE_FIELDS = {"opening_balance_paise", "closing_balance_paise"}
 
-# Longest labels first, so "total debits" is matched before "debits" can be.
+
+PHRASES = {label: field_name for field_name, labels in LABELS.items() for label in labels}
+
+
 _ORDERED = sorted(
     ((field_name, label.split()) for field_name, labels in LABELS.items() for label in labels),
     key=lambda item: -len(item[1]),
@@ -44,6 +46,48 @@ class SummaryRead:
 
 def _token(text: str) -> str:
     return text.lower().strip(":.-()")
+
+
+def _phrase(text: str) -> str:
+    """'NO.OF  WITHDRAWALS:' -> 'no of withdrawals'."""
+    return " ".join(re.findall(r"[a-z]+", text.lower()))
+
+
+def stack_cells(upper: Line, lower: Line) -> list[Word]:
+    """Header cells printed over two lines, joined into one cell per column.
+
+    Each upper word joins the lower words it overlaps horizontally, so 'OPENING' over
+    'BALANCE' becomes the cell 'OPENING BALANCE'. Only cells with words from both lines
+    are returned: a word that merely sits on one of the lines is not a stacked label.
+    """
+    used: set[int] = set()
+    cells = []
+    for top_word in upper.words:
+        parts = [top_word]
+        for k, word in enumerate(lower.words):
+            if k not in used and word.x0 < top_word.x1 and top_word.x0 < word.x1:
+                parts.append(word)
+                used.add(k)
+        if len(parts) > 1:
+            cells.append(
+                Word(
+                    " ".join(w.text for w in parts),
+                    min(w.x0 for w in parts),
+                    max(w.x1 for w in parts),
+                    upper.top,
+                    upper.page,
+                )
+            )
+    return cells
+
+
+def _stacked_labels(upper: Line, lower: Line) -> list[tuple[str, float]]:
+    """(field, centre) for every header cell that is a whole summary label."""
+    found = []
+    for cell in stack_cells(upper, lower):
+        if field_name := PHRASES.get(_phrase(cell.text)):
+            found.append((field_name, (cell.x0 + cell.x1) / 2))
+    return found
 
 
 def find_labels(line: Line) -> list[LabelMatch]:
@@ -118,18 +162,41 @@ def read_summary(
     transaction_lines: list[Line],
     max_gap: float = 30.0,
     max_distance: float = 40.0,
+    stack_gap: float = 14.0,
 ) -> SummaryRead:
     """Read the opening and closing balance, totals and counts printed on the statement."""
     is_transaction = {id(line) for line in transaction_lines}
     found: dict[str, set[int]] = {}
+    skip: set[int] = set()
+
+    def record(field_name: str, value: int | None) -> None:
+        if value is not None:
+            found.setdefault(field_name, set()).add(value)
 
     for index, line in enumerate(lines):
-        if id(line) in is_transaction:
+        if id(line) in is_transaction or index in skip:
             continue
         # Lines below this one, up to the next transaction line: values never come from
         # inside the transaction table.
         following = list(takewhile(lambda x: id(x) not in is_transaction, lines[index + 1 :]))
         matches = find_labels(line)
+
+        # A header printed over two lines ('OPENING' over 'BALANCE') reads better as
+        # stacked cells. Use that reading only when it finds more labels than this line alone.
+        below = following[0] if following else None
+        if below is not None and below.page == line.page and below.top - line.top <= stack_gap:
+            stacked = _stacked_labels(line, below)
+            if len(stacked) > len(matches):
+                skip.add(index + 1)
+                for field_name, center in stacked:
+                    record(
+                        field_name,
+                        _value_below(
+                            field_name, center, line, following[1:], max_gap, max_distance
+                        ),
+                    )
+                continue
+
         for i, match in enumerate(matches):
             stop = matches[i + 1].start if i + 1 < len(matches) else len(line.words)
             value = _value_beside(match.field_name, line, match.end, stop)
@@ -137,8 +204,7 @@ def read_summary(
                 value = _value_below(
                     match.field_name, match.center, line, following, max_gap, max_distance
                 )
-            if value is not None:
-                found.setdefault(match.field_name, set()).add(value)
+            record(match.field_name, value)
 
     values = {name: next(iter(seen)) for name, seen in found.items() if len(seen) == 1}
     conflicts = sorted(name for name, seen in found.items() if len(seen) > 1)
