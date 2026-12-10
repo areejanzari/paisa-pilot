@@ -93,21 +93,10 @@ def test_support_counts_rows_not_words():
     # Two stray amounts in the same spot on ONE row: 2 words, but only 1 row.
     lines[0].words += [w("1.00", 280, 300, 100), w("2.00", 282, 302, 100)]
 
-    amount_columns = [c for c in find_columns(lines) if c.kind is ColumnKind.AMOUNT]
+    stray = [c for c in find_columns(lines) if c.low == 300]
 
-    assert len(amount_columns) == 3
-    assert all(c.support == 3 for c in amount_columns)
-
-
-def test_a_column_needs_most_rows_to_count():
-    lines = [row(100 + 30 * i, "10.00", "0.00", "90.00") for i in range(5)]
-    # A stray amount on 2 of 5 rows (40%) is below the 60% share.
-    for line in lines[:2]:
-        line.words.append(w("5.00", 280, 300, line.top))
-
-    amount_columns = [c for c in find_columns(lines) if c.kind is ColumnKind.AMOUNT]
-
-    assert len(amount_columns) == 3
+    assert len(stray) == 1
+    assert stray[0].support == 1
 
 
 def test_amounts_are_assigned_to_columns_by_right_edge():
@@ -118,3 +107,29 @@ def test_amounts_are_assigned_to_columns_by_right_edge():
     assert column_for(w("500", 465, 480, 200), columns) == 3  # bare number, known column
     assert column_for(w("UPI/DR/1", 200, 240, 200), columns) is None
     assert column_for(w("99.00", 600, 640, 200), columns) is None  # outside every column
+
+
+def test_a_sparse_deposit_column_is_kept():
+    # Most banks leave empty cells blank. One deposit in five rows is still a column.
+    lines = [
+        row(100, "10.00", "", "90.00"),
+        row(130, "20.00", "", "70.00"),
+        row(160, "", "500.00", "570.00"),
+        row(190, "30.00", "", "540.00"),
+        row(220, "40.00", "", "500.00"),
+    ]
+
+    amount_columns = [c for c in find_columns(lines) if c.kind is ColumnKind.AMOUNT]
+
+    assert [c.support for c in amount_columns] == [4, 1, 5]
+
+
+def test_a_date_column_needs_most_rows():
+    lines = [row(100 + 30 * i, "10.00", "0.00", "90.00") for i in range(5)]
+    # A date-like word in the same spot on 2 of 5 rows (40%) is not a date column.
+    for line in lines[:2]:
+        line.words.append(w("05-12-2026", 250, 300, line.top))
+
+    date_columns = [c for c in find_columns(lines) if c.kind is ColumnKind.DATE]
+
+    assert len(date_columns) == 2

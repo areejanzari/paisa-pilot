@@ -82,13 +82,13 @@ def find_columns(
             elif parse_date(word.text):
                 date_points.append((word.x0, index))
 
-    min_support = min_share * len(transaction_lines)
+    min_support = {ColumnKind.DATE: min_share * len(transaction_lines), ColumnKind.AMOUNT: 1}
     columns = []
     for kind, points in ((ColumnKind.DATE, date_points), (ColumnKind.AMOUNT, amount_points)):
         for group in cluster(points, gap):
             edges = [edge for edge, _ in group]
             rows = {line_index for _, line_index in group}
-            if len(rows) >= min_support:
+            if len(rows) >= min_support[kind]:
                 columns.append(Column(kind, low=min(edges), high=max(edges), support=len(rows)))
     return sorted(columns, key=lambda c: c.low)
 

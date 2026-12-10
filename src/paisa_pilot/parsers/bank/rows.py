@@ -88,12 +88,13 @@ def split_line(line: Line, columns: list[Column], tolerance: float = 8.0) -> Lin
     narration = []
     for word in rest:
         if column_for(word, columns) is not None:
-            continue  # an amount
+            continue
         in_value_column = len(date_columns) > 1 and (
             date_columns[1].low - tolerance <= word.x0 <= date_columns[1].high + tolerance
         )
         if value_date is None and in_value_column and (found := parse_date(word.text)):
             value_date = found
+            continue
         narration.append(word)
     return LineParts(txn_date, value_date, narration)
 
