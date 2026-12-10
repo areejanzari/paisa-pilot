@@ -251,4 +251,3 @@ def test_a_brought_forward_row_is_skipped_only_when_nothing_moved():
 
     assert [t.narration for t in result.transactions] == ["A"]
     assert [p.row for p in result.problems] == [2]
-
