@@ -2,7 +2,12 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from paisa_pilot.parsers.bank.columns import Column, ColumnKind, column_for, parse_amount
+from paisa_pilot.parsers.bank.columns import (
+    Column,
+    ColumnKind,
+    column_for,
+    parse_amount,
+)
 from paisa_pilot.parsers.bank.layout import Line, Word, parse_date
 from paisa_pilot.parsers.bank.models import Direction, Transaction
 from paisa_pilot.parsers.bank.roles import Roles, Row, balance_of, read_cells
@@ -12,13 +17,13 @@ MARKER_WORD = re.compile(r"^(Dr|Cr)\.?$", re.IGNORECASE)
 
 @dataclass(frozen=True)
 class Problem:
-    row: int
+    row: int  # index into the transaction lines, in page order
     reason: str
 
 
 @dataclass(frozen=True)
 class BuildResult:
-    transactions: list[Transaction]
+    transactions: list[Transaction]  # in time order, oldest first
     problems: list[Problem]
 
 
@@ -80,7 +85,7 @@ def split_line(line: Line, columns: list[Column], tolerance: float = 8.0) -> Lin
     rest = line.words[end:]
 
     value_date = None
-    if second := leading_date(rest, max_position=1):
+    if second := leading_date(rest, max_position=1):  # a value date printed right after
         value_date, used = second
         rest = rest[used:]
 
@@ -88,12 +93,12 @@ def split_line(line: Line, columns: list[Column], tolerance: float = 8.0) -> Lin
     narration = []
     for word in rest:
         if column_for(word, columns) is not None:
-            continue
+            continue  # an amount
         in_value_column = len(date_columns) > 1 and (
             date_columns[1].low - tolerance <= word.x0 <= date_columns[1].high + tolerance
         )
         if value_date is None and in_value_column and (found := parse_date(word.text)):
-            value_date = found
+            value_date = found  # a value date column further along the line
             continue
         narration.append(word)
     return LineParts(txn_date, value_date, narration)
@@ -121,6 +126,31 @@ def _join(fragments: list[list[Word]], right_edges: dict[int, float], cut_slack:
     return text
 
 
+def _narration_only(line: Line, columns: list[Column], amount_left: float) -> bool:
+    """A line with no amounts that ends before the amount columns: possibly narration."""
+    return (
+        bool(line.words)
+        and all(column_for(w, columns) is None for w in line.words)
+        and line.words[-1].x1 < amount_left
+    )
+
+
+def _split_point(tops: list[float], above: float | None, below: float | None) -> int:
+    """Where a run of narration lines between two transaction lines divides.
+
+    Lines before the split belong to the transaction above, the rest to the one below.
+    The rows are divided at the widest vertical gap; a tie stays with the row above.
+    """
+    if above is None:
+        return 0
+    if below is None:
+        return len(tops)
+    edges = [above, *tops, below]
+    gaps = [edges[i + 1] - edges[i] for i in range(len(edges) - 1)]
+    widest = max(gaps)
+    return max(i for i, gap in enumerate(gaps) if gap == widest)
+
+
 def collect_narrations(
     lines: list[Line],
     transaction_lines: list[Line],
@@ -128,42 +158,74 @@ def collect_narrations(
     max_gap: float = 14.0,
     cut_slack: float = 4.0,
 ) -> list[str]:
-    """Narration text for each transaction line, including the lines it wrapped onto.
+    """Narration text for each transaction line, including its other narration lines.
 
-    A wrapped line follows its transaction closely on the same page, holds no amounts,
-    starts no further left than the narration does, and ends before the amount columns.
+    Some banks wrap a narration onto lines below the date line; others print part of it
+    above, with the date level with a later line. So each run of narration-only lines
+    between two transaction lines is divided where the rows are furthest apart: lines
+    closer to the row above go below its text, lines closer to the row below go above
+    its text. Lines must sit within max_gap of each other and of their row, on the same
+    page, and start no further left than that row's narration.
     """
     amount_left = min((c.low for c in columns if c.kind is ColumnKind.AMOUNT), default=0.0)
     position = {id(line): i for i, line in enumerate(transaction_lines)}
-    fragments: list[list[list[Word]]] = [[] for _ in transaction_lines]
-    current: int | None = None
-    last: Line | None = None
-    narration_left = 0.0
+    own: list[list[Word]] = []
+    for line in transaction_lines:
+        parts = split_line(line, columns)
+        own.append(parts.narration if parts else [])
+    above: list[list[list[Word]]] = [[] for _ in transaction_lines]
+    below: list[list[list[Word]]] = [[] for _ in transaction_lines]
 
+    def fits(line: Line, row: int) -> bool:
+        left = own[row][0].x0 if own[row] else 0.0
+        return line.words[0].x0 >= left - cut_slack
+
+    def settle(run: list[Line], before: int | None, after: int | None) -> None:
+        if not run:
+            return
+        page = run[0].page
+        if before is not None and transaction_lines[before].page != page:
+            before = None
+        if after is not None and transaction_lines[after].page != page:
+            after = None
+        top_before = transaction_lines[before].top if before is not None else None
+        top_after = transaction_lines[after].top if after is not None else None
+        split = _split_point([line.top for line in run], top_before, top_after)
+
+        if before is not None:  # walk down from the row above; stop at the first gap
+            last = top_before
+            for line in run[:split]:
+                if line.top - last > max_gap or not fits(line, before):
+                    break
+                below[before].append(line.words)
+                last = line.top
+        if after is not None:  # walk up from the row below; stop at the first gap
+            last = top_after
+            for line in reversed(run[split:]):
+                if last - line.top > max_gap or not fits(line, after):
+                    break
+                above[after].insert(0, line.words)
+                last = line.top
+
+    run: list[Line] = []
+    before: int | None = None
     for line in lines:
         if id(line) in position:
-            current, last = position[id(line)], line
-            parts = split_line(line, columns)
-            words = parts.narration if parts else []
-            fragments[current].append(words)
-            narration_left = words[0].x0 if words else 0.0
-            continue
-        if current is None or last is None or not line.words:
-            continue
-        is_wrap = (
-            line.page == last.page
-            and line.top - last.top <= max_gap
-            and all(column_for(w, columns) is None for w in line.words)
-            and line.words[0].x0 >= narration_left - cut_slack
-            and line.words[-1].x1 < amount_left
-        )
-        if is_wrap:
-            fragments[current].append(line.words)
-            last = line
+            settle(run, before, position[id(line)])
+            run, before = [], position[id(line)]
+        elif _narration_only(line, columns, amount_left) and (not run or run[-1].page == line.page):
+            run.append(line)
         else:
-            current = None
+            # Anything else (a header, a footer, a page change) ends the run: what came
+            # before it can only belong to the row above, and nothing after it does.
+            settle(run, before, None)
+            run, before = [], None
+            if _narration_only(line, columns, amount_left):
+                run = [line]  # starts a new run on the next page
+    settle(run, before, None)
 
-    right_edges: dict[int, float] = {}
+    fragments = [above[i] + [own[i]] + below[i] for i in range(len(transaction_lines))]
+    right_edges: dict[int, float] = {}  # per page: layouts can differ between pages
     for frags in fragments:
         for f in frags:
             if f:
@@ -243,6 +305,10 @@ def build_transactions(
     for i in order:
         parts = split_line(transaction_lines[i], columns)
         balance = balance_of(rows[i].get(roles.balance))
+
+        # A row with a balance but no amount, like "B/F" or "Opening Balance" inside the
+        # table, moves no money. It is only safe to skip when nothing can be lost: it is
+        # the first row we know of, or its balance equals the one before it.
         moved = any(_size(rows[i], c) for c in roles.moving_columns())
         if (
             not moved
@@ -255,13 +321,16 @@ def build_transactions(
 
         outcome = _direction_and_amount(rows[i], roles, previous_balance)
 
+        # Deliberate: resync to the bank's printed balance after every row, so one bad
+        # row is reported once instead of making every later row fail too. The totals
+        # check over the whole statement still catches anything a resync could hide.
         if balance is not None:
             previous_balance = balance
         elif previous_balance is not None and not isinstance(outcome, str):
             direction, amount = outcome  # no balance printed: carry the expected one
             previous_balance += -amount if direction is Direction.DEBIT else amount
         else:
-            previous_balance = None
+            previous_balance = None  # unknown after an unreadable row with no balance
 
         if parts is None:
             problems.append(Problem(i, "no date"))
