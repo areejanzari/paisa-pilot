@@ -9,7 +9,7 @@ from paisa_pilot.parsers.bank.layout import Line
 @dataclass
 class Row:
     cells: dict[int, Amount] = field(default_factory=dict)
-    clashes: set[int] = field(default_factory=set)  # columns holding 2+ values on this row
+    clashes: set[int] = field(default_factory=set)
 
     def get(self, index: int | None) -> Amount | None:
         if index is None or index in self.clashes:
@@ -22,7 +22,7 @@ class Roles:
     balance: int
     withdrawal: int | None = None
     deposit: int | None = None
-    amount: int | None = None  # set instead of withdrawal/deposit for a single amount column
+    amount: int | None = None
     newest_first: bool = False
 
     def moving_columns(self) -> set[int]:
@@ -33,8 +33,8 @@ class Roles:
 class Score:
     matched: int
     checked: int
-    failures: tuple[int, ...]  # rows where the balance did not add up
-    unreadable: tuple[int, ...]  # rows skipped because a needed cell had a clash
+    failures: tuple[int, ...]
+    unreadable: tuple[int, ...]
 
     def rank(self) -> tuple[int, int]:
         return (self.matched, -len(self.failures))
@@ -52,7 +52,7 @@ class RoleResult:
     verdict: Verdict
     roles: Roles | None = None
     score: Score | None = None
-    rivals: tuple[Roles, ...] = ()  # equally good options that disagree with `roles`
+    rivals: tuple[Roles, ...] = ()
 
 
 def read_cells(lines: list[Line], columns: list[Column]) -> list[Row]:
@@ -66,7 +66,7 @@ def read_cells(lines: list[Line], columns: list[Column]) -> list[Row]:
             if index is None or amount is None:
                 continue
             if index in row.cells:
-                row.clashes.add(index)  # never guess which of two values is right
+                row.clashes.add(index)
             else:
                 row.cells[index] = amount
         rows.append(row)
@@ -84,14 +84,21 @@ def balance_of(amount: Amount | None) -> int | None:
 
 def _size(row: Row, index: int | None) -> int:
     amount = row.get(index)
-    return 0 if amount is None else abs(amount.paise)  # empty cell: nothing moved
+    return 0 if amount is None else abs(amount.paise)
 
 
-def score(rows: list[Row], roles: Roles) -> Score:
-    """Check the running balance on every pair of neighbouring rows, in time order."""
+def score(rows: list[Row], roles: Roles, opening_balance_paise: int | None = None) -> Score:
+    """Check the running balance on every pair of neighbouring rows, in time order.
+
+    A known opening balance is checked against the first row too, as if it were a row.
+    """
     order = list(range(len(rows)))
     if roles.newest_first:
         order.reverse()
+    rows = list(rows)
+    if opening_balance_paise is not None:
+        rows.append(Row(cells={roles.balance: Amount(opening_balance_paise)}))
+        order.insert(0, len(rows) - 1)
 
     needed = roles.moving_columns() | {roles.balance}
     matched = checked = 0
@@ -144,14 +151,19 @@ def agree(a: Roles, b: Roles) -> bool:
 
 
 def find_roles(
-    rows: list[Row], columns: list[Column], min_share: float = 0.9, min_checked: int = 3
+    rows: list[Row],
+    columns: list[Column],
+    min_share: float = 0.9,
+    min_checked: int = 3,
+    opening_balance_paise: int | None = None,
 ) -> RoleResult:
     """Work out which amount column is which from the running-balance math."""
-    scored = [(roles, score(rows, roles)) for roles in candidate_roles(columns)]
+    scored = [
+        (roles, score(rows, roles, opening_balance_paise)) for roles in candidate_roles(columns)
+    ]
     if not scored:
         return RoleResult(Verdict.NO_FIT)
 
-    # Candidates list two-column readings first, so on a tie the more specific one wins.
     best_roles, best = max(scored, key=lambda item: item[1].rank())
     if best.checked < min_checked:
         return RoleResult(Verdict.TOO_FEW_ROWS, best_roles, best)

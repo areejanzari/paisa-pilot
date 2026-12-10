@@ -238,3 +238,17 @@ def test_a_nearby_line_reaching_the_amount_columns_is_not_narration():
     stray = Line(0, 110, [w("Page", 380, 110), w("1/2", 420, 110)])  # no amount, but too far right
 
     assert collect_narrations([first, stray], [first], COLUMNS) == ["SALARY"]
+
+
+def test_a_brought_forward_row_is_skipped_only_when_nothing_moved():
+    lines = [
+        txn(100, "B/F", "", "", "10,000.00"),
+        txn(130, "A", "500.00", "", "9,500.00"),
+        txn(160, "NO AMOUNT", "", "", "9,000.00"),  # balance moved but no amount: not safe
+    ]
+
+    result = build_transactions(lines, lines, COLUMNS, TWO_COLUMNS)
+
+    assert [t.narration for t in result.transactions] == ["A"]
+    assert [p.row for p in result.problems] == [2]
+

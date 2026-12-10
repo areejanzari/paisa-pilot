@@ -103,7 +103,7 @@ def _join(fragments: list[list[Word]], right_edges: dict[int, float], cut_slack:
     """Join wrapped narration lines.
 
     A line that runs right up to the narration's right edge on its page was cut mid-word,
-    so the next line continues it with no space. Otherwise it wrapped at
+    so the next line continues it with no space (e.g. a UPI ID). Otherwise it wrapped at
     a space.
     """
     text = ""
@@ -163,7 +163,7 @@ def collect_narrations(
         else:
             current = None
 
-    right_edges: dict[int, float] = {}  # per page: layouts can differ between pages
+    right_edges: dict[int, float] = {}
     for frags in fragments:
         for f in frags:
             if f:
@@ -242,19 +242,26 @@ def build_transactions(
     previous_balance = opening_balance_paise
     for i in order:
         parts = split_line(transaction_lines[i], columns)
-        outcome = _direction_and_amount(rows[i], roles, previous_balance)
         balance = balance_of(rows[i].get(roles.balance))
+        moved = any(_size(rows[i], c) for c in roles.moving_columns())
+        if (
+            not moved
+            and not rows[i].clashes
+            and balance is not None
+            and (previous_balance is None or previous_balance == balance)
+        ):
+            previous_balance = balance
+            continue
 
-        # Deliberate: resync to the bank's printed balance after every row, so one bad
-        # row is reported once instead of making every later row fail too. The totals
-        # check over the whole statement still catches anything a resync could hide.
+        outcome = _direction_and_amount(rows[i], roles, previous_balance)
+
         if balance is not None:
             previous_balance = balance
         elif previous_balance is not None and not isinstance(outcome, str):
             direction, amount = outcome  # no balance printed: carry the expected one
             previous_balance += -amount if direction is Direction.DEBIT else amount
         else:
-            previous_balance = None  # unknown after an unreadable row with no balance
+            previous_balance = None
 
         if parts is None:
             problems.append(Problem(i, "no date"))

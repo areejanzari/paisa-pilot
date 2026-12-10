@@ -211,3 +211,13 @@ def test_read_cells_records_a_clash_instead_of_overwriting():
 
     assert row.clashes == {1}
     assert row.get(1) is None
+
+
+def test_opening_balance_counts_as_a_row_for_short_statements():
+    two_rows = rows_of(*STATEMENT[:2])
+
+    without = find_roles(two_rows, columns_with(3))
+    with_opening = find_roles(two_rows, columns_with(3), opening_balance_paise=100_000)
+
+    assert without.verdict is Verdict.TOO_FEW_ROWS
+    assert with_opening.score.checked == 2  # opening -> row 0 -> row 1
