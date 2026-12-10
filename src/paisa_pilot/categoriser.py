@@ -162,7 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--account", help="only this account label, e.g. jio-savings")
     args = parser.parse_args(argv)
 
-    # Imported here so the rest of this module works without LangChain or an API key.
+    # Imported here, not at the top: llm_classifier imports Category and Item from this
+    # module, so importing it at the top of this file would be a circular import.
     from paisa_pilot.llm_classifier import MissingSettings, openai_classifier
 
     try:
