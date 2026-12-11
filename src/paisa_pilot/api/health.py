@@ -1,16 +1,16 @@
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Response, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy import Engine
 
 from paisa_pilot.db import database_is_up, get_engine
 
-app = FastAPI(title="Paisa Pilot")
+router = APIRouter()
 
 EngineDep = Annotated[Engine, Depends(get_engine)]
 
 
-@app.get("/health")
+@router.get("/health")
 def health(response: Response, engine: EngineDep) -> dict[str, str]:
     if database_is_up(engine):
         return {"status": "ok", "database": "up"}

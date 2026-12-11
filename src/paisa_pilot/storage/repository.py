@@ -3,7 +3,6 @@
 import hashlib
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
 
 from sqlalchemy import Connection, insert, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -25,9 +24,9 @@ class SaveResult:
     skipped: int  # transactions already stored from an overlapping statement
 
 
-def file_sha256(path: Path) -> str:
+def content_sha256(content: bytes) -> str:
     """A fingerprint of the file's bytes: the same file always gives the same value."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    return hashlib.sha256(content).hexdigest()
 
 
 def with_occurrence(rows: list[Transaction]) -> list[tuple[Transaction, int]]:
