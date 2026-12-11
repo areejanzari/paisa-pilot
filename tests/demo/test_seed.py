@@ -1,0 +1,92 @@
+from collections import Counter
+from datetime import date
+
+import pytest
+from sqlalchemy import func, select
+
+from paisa_pilot.categoriser import Category
+from paisa_pilot.demo.pdf import render_statement
+from paisa_pilot.demo.priya import generate
+from paisa_pilot.demo.seed import reset_demo, seed_demo, wipe
+from paisa_pilot.importer import import_statement
+from paisa_pilot.storage.preferences import list_budgets, load_settings, set_budget
+from paisa_pilot.storage.schema import statements, transactions
+
+pytestmark = pytest.mark.integration
+
+DATA = generate(date(2026, 12, 20))
+ROWS = [t for s in DATA.statements for t in s.transactions]
+
+
+def count(conn, table) -> int:
+    return conn.execute(select(func.count()).select_from(table)).scalar_one()
+
+
+def test_wipe_empties_every_table(conn, statement_pdf):
+    import_statement(conn, statement_pdf(), "owner-real")
+    set_budget(conn, Category.TRAVEL, 100_000)
+
+    wipe(conn)
+
+    assert (count(conn, statements), count(conn, transactions)) == (0, 0)
+    assert list_budgets(conn) == {}
+
+
+def test_seed_loads_every_statement_and_row(conn):
+    wipe(conn)
+
+    result = seed_demo(conn, DATA)
+
+    assert (result.statements, result.transactions) == (12, len(ROWS))
+    assert (count(conn, statements), count(conn, transactions)) == (12, len(ROWS))
+    periods = conn.execute(
+        select(statements.c.period_start, statements.c.period_end, statements.c.status).order_by(
+            statements.c.period_start
+        )
+    ).all()
+    assert [tuple(p) for p in periods] == [
+        (s.period_start, s.period_end, "verified") for s in DATA.statements
+    ]
+
+
+def test_every_row_gets_its_generated_category(conn):
+    reset_demo(conn, DATA)
+
+    stored = conn.execute(select(transactions.c.category, transactions.c.category_source)).all()
+
+    assert {source for _, source in stored} == {"llm"}
+    assert Counter(category for category, _ in stored) == Counter(t.category.value for t in ROWS)
+
+
+def test_seed_saves_demo_settings_and_budgets(conn):
+    reset_demo(conn, DATA)
+
+    assert load_settings(conn) == DATA.settings
+    assert list_budgets(conn) == DATA.budgets
+
+
+def test_reset_removes_a_real_upload_and_old_budgets(conn, statement_pdf):
+    import_statement(conn, statement_pdf(), "owner-real")
+    set_budget(conn, Category.TRAVEL, 100_000)
+
+    reset_demo(conn, DATA)
+
+    accounts = set(conn.execute(select(statements.c.account).distinct()).scalars())
+    assert accounts == {"priya-savings"}
+    assert list_budgets(conn) == DATA.budgets
+
+
+def test_reset_twice_gives_the_same_counts(conn):
+    first = reset_demo(conn, DATA)
+    second = reset_demo(conn, DATA)
+
+    assert first == second
+    assert count(conn, transactions) == len(ROWS)
+
+
+def test_uploading_a_generated_pdf_after_seeding_says_already_imported(conn):
+    reset_demo(conn, DATA)
+
+    _, saved = import_statement(conn, render_statement(DATA.statements[-1]), "priya-savings")
+
+    assert saved.already_imported
