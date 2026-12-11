@@ -13,7 +13,7 @@ from paisa_pilot.parsers.bank.statement import StatementResult, parse_statement
 from paisa_pilot.storage.repository import (
     SaveResult,
     StatementRejected,
-    file_sha256,
+    content_sha256,
     save_statement,
 )
 
@@ -33,11 +33,12 @@ def account_label(text: str) -> str:
 
 
 def import_statement(
-    conn: Connection, path: Path, account: str, password: str | None = None
+    conn: Connection, source: Path | bytes, account: str, password: str | None = None
 ) -> tuple[StatementResult, SaveResult]:
-    """Parse a statement PDF and save it, on the caller's connection."""
-    result = parse_statement(read_words(path, password))
-    saved = save_statement(conn, account, file_sha256(path), result)
+    """Parse a statement PDF (a file, or its bytes) and save it, on the caller's connection."""
+    content = source if isinstance(source, bytes) else source.read_bytes()
+    result = parse_statement(read_words(content, password))
+    saved = save_statement(conn, account, content_sha256(content), result)
     return result, saved
 
 

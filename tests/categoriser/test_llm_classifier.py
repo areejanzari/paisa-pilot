@@ -1,5 +1,5 @@
 from paisa_pilot.categoriser import Category, Item
-from paisa_pilot.llm_classifier import Label, Labels, make_classifier
+from paisa_pilot.llm_classifier import INSTRUCTIONS, Label, Labels, make_classifier
 
 
 class FakeStructuredModel:
@@ -40,3 +40,8 @@ def test_the_prompt_lists_every_category_and_every_item():
     instructions, lines = (message.content for message in model.messages)
     assert all(f"{category.value}:" in instructions for category in Category)
     assert lines == "1 | debit | TEA STALL\n2 | credit | ACME LTD"
+
+
+def test_instructions_list_every_category():
+    for category in Category:
+        assert f"\n{category.value}:" in INSTRUCTIONS

@@ -1,0 +1,23 @@
+"""The JSON API the dashboard talks to."""
+
+from typing import Literal
+
+from fastapi import FastAPI
+
+from paisa_pilot.api import health, preferences, uploads
+from paisa_pilot.config import get_mode
+
+Mode = Literal["real", "demo"]
+
+
+def create_app(mode: Mode | None = None) -> FastAPI:
+    app = FastAPI(title="Paisa Pilot")
+    app.state.mode = mode or get_mode()
+    app.add_middleware(uploads.UploadSizeLimit)
+    app.include_router(health.router)
+    app.include_router(preferences.router)
+    app.include_router(uploads.router)
+    return app
+
+
+app = create_app()

@@ -16,6 +16,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 
 metadata = MetaData(
     naming_convention={
@@ -70,4 +71,21 @@ transactions = Table(
         "occurrence",
         name="uq_transactions_identity",
     ),
+)
+
+settings = Table(
+    "settings",
+    metadata,
+    Column("id", Integer, primary_key=True),  # always 1: one person per install
+    Column("data", JSONB, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("id = 1", name="single_row"),
+)
+
+budgets = Table(
+    "budgets",
+    metadata,
+    Column("category", String(32), primary_key=True),
+    Column("monthly_limit_paise", BigInteger, nullable=False),
+    CheckConstraint("monthly_limit_paise > 0", name="limit_positive"),
 )

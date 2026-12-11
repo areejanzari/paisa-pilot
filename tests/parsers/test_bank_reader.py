@@ -53,3 +53,27 @@ def test_command_line_prints_no_amounts(statement_pdf, capsys):
     assert "status: verified" in output
     for amount in ("9,300.00", "10,000.00", "500.00", "9300", "930000"):
         assert amount not in output
+
+
+def test_a_damaged_pdf_says_so(tmp_path):
+    from paisa_pilot.parsers.bank.reader import UnreadablePDF
+
+    path = tmp_path / "broken.pdf"
+    path.write_bytes(b"%PDF-1.4 garbage")
+
+    with pytest.raises(UnreadablePDF):
+        read_words(path)
+
+
+def test_reads_a_pdf_straight_from_memory(statement_pdf):
+    path = statement_pdf()
+
+    assert read_words(path.read_bytes()) == read_words(path)
+
+
+def test_a_locked_pdf_in_memory_without_the_password_says_so(statement_pdf):
+    content = statement_pdf(password="secret").read_bytes()
+
+    with pytest.raises(StatementLocked):
+        read_words(content)
+    assert read_words(content, password="secret")

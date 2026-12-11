@@ -51,12 +51,15 @@ education: fees, courses, books
 entertainment: movies, events, streaming and other subscriptions
 cash: ATM or cash withdrawals and deposits
 charges: bank fees, penalties and their GST
+card_payment: paying a credit card bill ('CC PAYMENT', 'CREDIT CARD', BillDesk to a card issuer)
+self_transfer: money between the user's own accounts (same name both sides, 'SELF', 'OWN A/C')
 person_transfer: money to or from an individual person, not a business
 unknown: anything you cannot decide with confidence
 
 Rules:
 - Decide from the payee and the channel, not from guesses about the person.
 - A payment to an individual is person_transfer, even if it might be rent or a purchase.
+- Paying a card bill is card_payment, never bills.
 - If you are not confident, answer unknown. A wrong category is worse than unknown."""
 
 

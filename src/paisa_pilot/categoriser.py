@@ -9,7 +9,7 @@ Rows with category_source 'user' are never changed.
 import argparse
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -39,6 +39,8 @@ class Category(StrEnum):
     ENTERTAINMENT = "entertainment"
     CASH = "cash"
     CHARGES = "charges"
+    CARD_PAYMENT = "card_payment"
+    SELF_TRANSFER = "self_transfer"
     PERSON_TRANSFER = "person_transfer"
     UNKNOWN = "unknown"
 
@@ -149,6 +151,32 @@ def _store(conn: Connection, ids: list[int], category: str, source: str) -> None
     )
 
 
+def recheck(conn: Connection, categories: Collection[Category], account: str | None = None) -> int:
+    """Clear the model's labels in these categories so the next run decides them again.
+
+    Corrections made by the user are never cleared.
+    """
+    statement = (
+        update(transactions)
+        .where(
+            transactions.c.category_source == "llm",
+            transactions.c.category.in_([c.value for c in categories]),
+        )
+        .values(category=None, category_source=None)
+    )
+    if account is not None:
+        statement = statement.where(transactions.c.account == account)
+    return conn.execute(statement).rowcount
+
+
+def recheck_list(text: str) -> list[Category]:
+    """'bills,unknown' from the command line, as categories."""
+    try:
+        return [Category(part.strip()) for part in text.split(",") if part.strip()]
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+
+
 def category_counts(conn: Connection, account: str | None = None) -> Counter[str]:
     """How many transactions each category has. Counts only, safe to share."""
     query = select(transactions.c.category)
@@ -160,6 +188,12 @@ def category_counts(conn: Connection, account: str | None = None) -> Counter[str
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Categorise stored transactions.")
     parser.add_argument("--account", help="only this account label, e.g. jio-savings")
+    parser.add_argument(
+        "--recheck",
+        type=recheck_list,
+        default=[],
+        help="decide these categories again, e.g. bills,unknown (your corrections are kept)",
+    )
     args = parser.parse_args(argv)
 
     # Imported here, not at the top: llm_classifier imports Category and Item from this
@@ -174,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # One database transaction: if the model call fails halfway, nothing is half-saved.
     with get_engine().begin() as conn:
+        if args.recheck:
+            print(f"cleared for a new decision: {recheck(conn, args.recheck, args.account)}")
         result = categorise(conn, classify, args.account)
         counts = category_counts(conn, args.account)
 

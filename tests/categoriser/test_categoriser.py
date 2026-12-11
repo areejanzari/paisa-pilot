@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from paisa_pilot.categoriser import Category, Item, categorise, checked, payee_key
+from paisa_pilot.categoriser import Category, Item, categorise, checked, payee_key, recheck
 from paisa_pilot.storage.schema import statements, transactions
 
 # --- No database needed: these run in CI too ---
@@ -24,6 +24,11 @@ def test_a_credit_and_a_debit_with_the_same_text_are_different_payees():
 
 def test_different_payees_give_different_keys():
     assert payee_key("UPI/DR/1/TEA STALL", "debit") != payee_key("UPI/DR/1/BOOK HOUSE", "debit")
+
+
+def test_card_payment_and_self_transfer_exist():
+    assert Category("card_payment") is Category.CARD_PAYMENT
+    assert Category("self_transfer") is Category.SELF_TRANSFER
 
 
 def test_a_credit_only_category_on_a_debit_becomes_unknown():
@@ -192,3 +197,38 @@ def test_a_category_without_a_source_is_refused(conn):
 
     with pytest.raises(IntegrityError):
         conn.execute(update(transactions).where(transactions.c.id == row).values(category="food"))
+
+
+@pytest.mark.integration
+def test_recheck_clears_model_labels_but_keeps_corrections(conn):
+    model_row, user_row = add_rows(
+        conn, ("CC PAYMENT HDFC", "debit"), ("CC PAYMENT ICICI", "debit")
+    )
+    categorise(conn, FakeModel({"CC PAYMENT": Category.BILLS}), ACCOUNT)
+    conn.execute(
+        update(transactions)
+        .where(transactions.c.id == user_row)
+        .values(category="bills", category_source="user")
+    )
+
+    cleared = recheck(conn, [Category.BILLS], ACCOUNT)
+
+    assert cleared == 1
+    assert category_of(conn, model_row) == (None, None)
+    assert category_of(conn, user_row) == ("bills", "user")
+
+
+@pytest.mark.integration
+def test_recheck_leaves_other_categories_and_accounts_alone(conn):
+    (food,) = add_rows(conn, ("UPI/DR/1/TEA STALL/ABCD", "debit"))
+    (other,) = add_rows(conn, ("CC PAYMENT AXIS", "debit"), account="test-categorise-b")
+    categorise(
+        conn,
+        FakeModel({"TEA STALL": Category.FOOD, "CC PAYMENT": Category.BILLS}),
+        None,
+    )
+
+    recheck(conn, [Category.BILLS], ACCOUNT)
+
+    assert category_of(conn, food) == ("food", "llm")
+    assert category_of(conn, other) == ("bills", "llm")
