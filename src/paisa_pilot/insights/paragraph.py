@@ -69,6 +69,8 @@ def facts_text(s: MonthlySummary) -> str:
         f"Card bills paid: ₹{whole_rupees(s.card_bills_paid_paise)}",
         f"Needs: ₹{whole_rupees(s.needs_paise)}",
         f"Wants: ₹{whole_rupees(s.wants_paise)}",
+        f"Recurring payments: ₹{whole_rupees(s.recurring_paise)}",
+        f"One-off spending: ₹{whole_rupees(s.one_off_paise)}",
     ]
     for line in s.lines:
         if not line.counted or line.category == Category.CARD_PAYMENT:

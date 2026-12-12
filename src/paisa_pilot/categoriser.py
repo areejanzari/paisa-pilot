@@ -17,6 +17,7 @@ from sqlalchemy import Connection, select, update
 
 from paisa_pilot.db import get_engine
 from paisa_pilot.mcp.masking import mask_text
+from paisa_pilot.storage.payees import clean_name, load_names, save_name
 from paisa_pilot.storage.schema import transactions
 
 
@@ -58,8 +59,23 @@ class Item:
     text: str
 
 
-# Takes items, returns a category for each id it could decide. Missing ids stay empty.
-Classify = Callable[[list[Item]], dict[int, Category]]
+@dataclass(frozen=True)
+class Answer:
+    """The model's decision for one payee: its category and, if it knows one, a short name."""
+
+    category: Category
+    name: str | None = None
+
+
+# Takes items, returns a decision for each id it could decide. Missing ids stay empty.
+# A bare Category is a decision without a name.
+Classify = Callable[[list[Item]], dict[int, Category | Answer]]
+
+
+def _split(answer: Category | Answer) -> tuple[Category, str | None]:
+    if isinstance(answer, Answer):
+        return answer.category, answer.name
+    return answer, None
 
 
 @dataclass
@@ -137,9 +153,60 @@ def categorise(
             if item.id not in answers:
                 result.left_empty += len(ids)
                 continue
-            _store(conn, ids, checked(answers[item.id], item.direction), "llm")
+            category, name = _split(answers[item.id])
+            category = checked(category, item.direction)
+            _store(conn, ids, category, "llm")
+            if category not in UNNAMED:
+                _save_name(conn, key, name)
             result.from_model += len(ids)
     return result
+
+
+# Money sent to people: a name here would be a person's name, which is never stored.
+UNNAMED = frozenset({Category.PERSON_TRANSFER, Category.SELF_TRANSFER})
+
+
+def _save_name(conn: Connection, key: str, name: str | None) -> bool:
+    cleaned = clean_name(name)
+    return cleaned is not None and save_name(conn, key, cleaned, "llm")
+
+
+def backfill_names(
+    conn: Connection, classify: Classify, account: str | None = None, batch_size: int = 25
+) -> int:
+    """Ask the model for the name of every labelled payee that has none. Categories stay."""
+    query = (
+        select(transactions.c.id, transactions.c.narration, transactions.c.direction)
+        .where(
+            transactions.c.category.is_not(None),
+            transactions.c.category.not_in([c.value for c in UNNAMED]),
+        )
+        .order_by(transactions.c.id)
+    )
+    if account is not None:
+        query = query.where(transactions.c.account == account)
+    rows = conn.execute(query).all()
+    named = load_names(conn)
+    first_row = {}
+    for row in rows:
+        key = payee_key(row.narration, row.direction)
+        if key not in named:
+            first_row.setdefault(key, row)
+
+    to_ask = [
+        (key, Item(row.id, row.direction, mask_text(row.narration)))
+        for key, row in first_row.items()
+    ]
+    saved = 0
+    for start in range(0, len(to_ask), batch_size):
+        batch = to_ask[start : start + batch_size]
+        answers = classify([item for _, item in batch])
+        for key, item in batch:
+            if item.id in answers:
+                category, name = _split(answers[item.id])
+                if category not in UNNAMED:
+                    saved += _save_name(conn, key, name)
+    return saved
 
 
 def _store(conn: Connection, ids: list[int], category: str, source: str) -> None:
@@ -194,6 +261,11 @@ def main(argv: list[str] | None = None) -> int:
         default=[],
         help="decide these categories again, e.g. bills,unknown (your corrections are kept)",
     )
+    parser.add_argument(
+        "--names",
+        action="store_true",
+        help="also ask the model for the shop names of payees labelled before names existed",
+    )
     args = parser.parse_args(argv)
 
     # Imported here, not at the top: llm_classifier imports Category and Item from this
@@ -211,12 +283,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.recheck:
             print(f"cleared for a new decision: {recheck(conn, args.recheck, args.account)}")
         result = categorise(conn, classify, args.account)
+        names = backfill_names(conn, classify, args.account) if args.names else None
         counts = category_counts(conn, args.account)
 
     print(
         f"reused: {result.from_earlier}  model: {result.from_model}  "
         f"left empty: {result.left_empty}"
     )
+    if names is not None:
+        print(f"names added: {names}")
     for category, count in counts.most_common():
         print(f"  {category}: {count}")
     return 0

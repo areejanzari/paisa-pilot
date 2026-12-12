@@ -1,14 +1,14 @@
 """One month on a page: where the money went, needs vs wants, big spends, small leaks."""
 
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from paisa_pilot.categoriser import Category
 from paisa_pilot.insights.coverage import AccountCoverage, Gap, gaps_overlapping
-from paisa_pilot.insights.data import Txn, merchant_label
+from paisa_pilot.insights.data import Txn, display_name
 from paisa_pilot.insights.spending import (
     category_of,
     counts_as_spending,
@@ -73,6 +73,8 @@ class MonthlySummary:
     card_bills_paid_paise: int
     needs_paise: int
     wants_paise: int
+    recurring_paise: int  # spending on payments that repeat (subscriptions, rent, EMIs)
+    one_off_paise: int  # the rest: recurring + one_off == spending
     savings_rate_pct: Decimal | None  # one decimal place; None without income
     lines: tuple[SummaryLine, ...]
     merchants: tuple[MerchantLine, ...]
@@ -94,7 +96,9 @@ def monthly_summary(
     coverage: Sequence[AccountCoverage],
     settings: UserSettings,
     budgets: Mapping[Category, int],
+    recurring: Collection[tuple[str, str]] = (),
 ) -> MonthlySummary | None:
+    """`recurring` holds (account, payee_key) pairs of payments found to repeat."""
     window = month_window(txns, settings.liquid_accounts, month, covered_to(coverage))
     if window is None:
         return None
@@ -140,6 +144,8 @@ def monthly_summary(
         for t in spent
         if category_of(t) not in essentials and t.category != Category.CARD_PAYMENT
     )
+    repeats = set(recurring)
+    recurring_total = sum(t.amount_paise for t in spent if (t.account, t.payee_key) in repeats)
     income = sum(
         t.amount_paise for t in rows if t.direction == "credit" and t.category not in NOT_INCOME
     )
@@ -147,7 +153,7 @@ def monthly_summary(
     by_merchant_count: dict[str, int] = defaultdict(int)
     by_merchant_total: dict[str, int] = defaultdict(int)
     for t in spent:
-        name = merchant_label(t.narration, t.direction)
+        name = display_name(t)
         by_merchant_count[name] += 1
         by_merchant_total[name] += t.amount_paise
     top = sorted(by_merchant_total, key=lambda m: (-by_merchant_total[m], m))[:TOP_MERCHANTS]
@@ -169,14 +175,13 @@ def monthly_summary(
         card_bills_paid_paise=card_bills,
         needs_paise=needs,
         wants_paise=wants,
+        recurring_paise=recurring_total,
+        one_off_paise=spending - recurring_total,
         savings_rate_pct=savings_rate(income, spending),
         lines=tuple(lines),
         merchants=tuple(MerchantLine(m, by_merchant_count[m], by_merchant_total[m]) for m in top),
         biggest=tuple(
-            BigDebit(
-                t.txn_date, merchant_label(t.narration, t.direction), category_of(t), t.amount_paise
-            )
-            for t in biggest
+            BigDebit(t.txn_date, display_name(t), category_of(t), t.amount_paise) for t in biggest
         ),
         small_leaks=SmallLeaks(
             limit_paise=settings.small_purchase_limit_paise,

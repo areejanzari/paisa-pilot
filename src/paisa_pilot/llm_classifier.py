@@ -3,15 +3,16 @@
 from typing import Any, Protocol
 
 from langchain_core.messages import HumanMessage, SystemMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from paisa_pilot.categoriser import Category, Classify, Item
+from paisa_pilot.categoriser import Answer, Category, Classify, Item
 from paisa_pilot.config import get_settings
 
 
 class Label(BaseModel):
     id: int
     category: Category
+    name: str = Field("", description="short business name, or empty")
 
 
 class Labels(BaseModel):
@@ -60,18 +61,25 @@ Rules:
 - Decide from the payee and the channel, not from guesses about the person.
 - A payment to an individual is person_transfer, even if it might be rent or a purchase.
 - Paying a card bill is card_payment, never bills.
-- If you are not confident, answer unknown. A wrong category is worse than unknown."""
+- If you are not confident, answer unknown. A wrong category is worse than unknown.
+
+Also give the payee's short business name as people know it (for example Swiggy, Airtel,
+Bajaj Finance). Leave name empty for an individual person, or if you are not sure."""
 
 
 def make_classifier(model: StructuredModel) -> Classify:
     """Wrap a model that returns Labels as a Classify function."""
 
-    def classify(items: list[Item]) -> dict[int, Category]:
+    def classify(items: list[Item]) -> dict[int, Category | Answer]:
         lines = "\n".join(f"{item.id} | {item.direction} | {item.text}" for item in items)
         reply: Labels = model.invoke([SystemMessage(INSTRUCTIONS), HumanMessage(lines)])
         asked = {item.id for item in items}
         # Ids the model made up are ignored; ids it skipped stay empty.
-        return {label.id: label.category for label in reply.labels if label.id in asked}
+        return {
+            label.id: Answer(label.category, label.name) if label.name.strip() else label.category
+            for label in reply.labels
+            if label.id in asked
+        }
 
     return classify
 

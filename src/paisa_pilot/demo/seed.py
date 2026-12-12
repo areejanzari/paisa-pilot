@@ -8,10 +8,12 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, bindparam, delete, update
 
+from paisa_pilot.categoriser import UNNAMED, payee_key
 from paisa_pilot.demo.pdf import render_statement
 from paisa_pilot.demo.priya import DemoData
 from paisa_pilot.importer import import_statement
 from paisa_pilot.parsers.bank.statement import Status
+from paisa_pilot.storage.payees import clean_name, save_name
 from paisa_pilot.storage.preferences import save_settings, set_budget
 from paisa_pilot.storage.repository import with_occurrence
 from paisa_pilot.storage.schema import metadata, transactions
@@ -77,6 +79,14 @@ def seed_demo(conn: Connection, data: DemoData) -> SeedResult:
         .values(category=bindparam("b_category"), category_source="llm"),
         labels,
     )
+    # Shop names, as the model would give them: the narration's last part, when it is a name.
+    for st in data.statements:
+        for t in st.transactions:
+            if t.category in UNNAMED:
+                continue
+            name = clean_name(t.narration.rsplit("/", 1)[-1])
+            if name is not None:
+                save_name(conn, payee_key(t.narration, t.direction.value), name, "llm")
     save_settings(conn, data.settings)
     for category, limit_paise in data.budgets.items():
         set_budget(conn, category, limit_paise)

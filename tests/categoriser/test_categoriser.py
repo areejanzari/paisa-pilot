@@ -5,7 +5,17 @@ import pytest
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 
-from paisa_pilot.categoriser import Category, Item, categorise, checked, payee_key, recheck
+from paisa_pilot.categoriser import (
+    Answer,
+    Category,
+    Item,
+    backfill_names,
+    categorise,
+    checked,
+    payee_key,
+    recheck,
+)
+from paisa_pilot.storage.payees import load_names, save_name
 from paisa_pilot.storage.schema import statements, transactions
 
 # --- No database needed: these run in CI too ---
@@ -232,3 +242,114 @@ def test_recheck_leaves_other_categories_and_accounts_alone(conn):
 
     assert category_of(conn, food) == ("food", "llm")
     assert category_of(conn, other) == ("bills", "llm")
+
+
+class NamingModel:
+    """Answers every item with a fixed Answer per word in the narration."""
+
+    def __init__(self, answers: dict[str, Answer]):
+        self.answers = answers
+        self.seen: list[Item] = []
+
+    def __call__(self, items):
+        self.seen.extend(items)
+        return {
+            item.id: answer
+            for item in items
+            for word, answer in self.answers.items()
+            if word in item.text
+        }
+
+
+@pytest.mark.integration
+def test_categorise_saves_cleaned_names(conn):
+    tea, shop = add_rows(
+        conn, ("UPI/DR/123/TEA STALL", "debit"), ("UPI/DR/124/BOOK HOUSE", "debit")
+    )
+    model = NamingModel(
+        {
+            "TEA STALL": Answer(Category.FOOD, "Tea Stall"),
+            "BOOK HOUSE": Answer(Category.SHOPPING, "x@ybl"),
+        }
+    )
+
+    categorise(conn, model, ACCOUNT)
+
+    names = load_names(conn)
+    assert names[payee_key("UPI/DR/123/TEA STALL", "debit")] == "Tea Stall"
+    assert payee_key("UPI/DR/124/BOOK HOUSE", "debit") not in names
+    assert category_of(conn, shop) == ("shopping", "llm")
+
+
+@pytest.mark.integration
+def test_bare_category_answers_still_work(conn):
+    (row,) = add_rows(conn, ("UPI/DR/123/TEA STALL", "debit"))
+
+    categorise(conn, FakeModel({"TEA STALL": Category.FOOD}), ACCOUNT)
+
+    assert category_of(conn, row) == ("food", "llm")
+    assert payee_key("UPI/DR/123/TEA STALL", "debit") not in load_names(conn)
+
+
+@pytest.mark.integration
+def test_backfill_names_keeps_categories_and_user_names(conn):
+    tea, shop, _ = add_rows(
+        conn,
+        ("UPI/DR/123/TEA STALL", "debit"),
+        ("UPI/DR/124/BOOK HOUSE", "debit"),
+        ("UPI/DR/125/NOT LABELLED", "debit"),
+    )
+    conn.execute(
+        update(transactions)
+        .where(transactions.c.id.in_([tea, shop]))
+        .values(category="food", category_source="user")
+    )
+    book_key = payee_key("UPI/DR/124/BOOK HOUSE", "debit")
+    save_name(conn, book_key, "My Bookshop", "user")
+    model = NamingModel(
+        {
+            "TEA STALL": Answer(Category.SHOPPING, "Tea Stall"),
+            "BOOK HOUSE": Answer(Category.SHOPPING, "Book House"),
+            "NOT LABELLED": Answer(Category.SHOPPING, "Not Labelled"),
+        }
+    )
+
+    saved = backfill_names(conn, model, ACCOUNT)
+
+    assert saved == 1
+    assert [item.text for item in model.seen] == ["UPI/DR/123/TEA STALL"]
+    names = load_names(conn)
+    assert names[payee_key("UPI/DR/123/TEA STALL", "debit")] == "Tea Stall"
+    assert names[book_key] == "My Bookshop"
+    assert category_of(conn, tea) == ("food", "user")
+
+
+@pytest.mark.integration
+def test_person_names_are_not_saved(conn):
+    add_rows(conn, ("UPI/DR/123/ANKIT VERMA", "debit"), ("UPI/DR/124/MY OTHER AC", "debit"))
+    model = NamingModel(
+        {
+            "ANKIT": Answer(Category.PERSON_TRANSFER, "Ankit Verma"),
+            "OTHER AC": Answer(Category.SELF_TRANSFER, "Own Account"),
+        }
+    )
+
+    categorise(conn, model, ACCOUNT)
+
+    names = load_names(conn)
+    assert payee_key("UPI/DR/123/ANKIT VERMA", "debit") not in names
+    assert payee_key("UPI/DR/124/MY OTHER AC", "debit") not in names
+
+
+@pytest.mark.integration
+def test_backfill_skips_transfers_to_people(conn):
+    (row,) = add_rows(conn, ("UPI/DR/123/ANKIT VERMA", "debit"))
+    conn.execute(
+        update(transactions)
+        .where(transactions.c.id == row)
+        .values(category="person_transfer", category_source="llm")
+    )
+    model = NamingModel({"ANKIT": Answer(Category.PERSON_TRANSFER, "Ankit Verma")})
+
+    assert backfill_names(conn, model, ACCOUNT) == 0
+    assert model.seen == []

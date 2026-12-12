@@ -1,4 +1,4 @@
-from paisa_pilot.categoriser import Category, Item
+from paisa_pilot.categoriser import Answer, Category, Item
 from paisa_pilot.llm_classifier import INSTRUCTIONS, Label, Labels, make_classifier
 
 
@@ -45,3 +45,23 @@ def test_the_prompt_lists_every_category_and_every_item():
 def test_instructions_list_every_category():
     for category in Category:
         assert f"\n{category.value}:" in INSTRUCTIONS
+
+
+def test_names_come_back_with_the_category():
+    model = FakeStructuredModel(
+        Labels(
+            labels=[
+                Label(id=1, category=Category.FOOD, name="Swiggy"),
+                Label(id=2, category=Category.PERSON_TRANSFER, name=""),
+            ]
+        )
+    )
+
+    answers = make_classifier(model)([Item(1, "debit", "SWIGGY"), Item(2, "debit", "ANKIT")])
+
+    assert answers == {1: Answer(Category.FOOD, "Swiggy"), 2: Category.PERSON_TRANSFER}
+
+
+def test_instructions_ask_for_a_business_name():
+    assert "business name" in INSTRUCTIONS
+    assert "empty for an individual person" in INSTRUCTIONS

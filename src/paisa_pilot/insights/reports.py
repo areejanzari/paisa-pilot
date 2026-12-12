@@ -1,17 +1,37 @@
 """Read rows from the database and run the pure insight functions on them. Read-only."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date
 
 from sqlalchemy import Connection, select
 
+from paisa_pilot.categoriser import payee_key
 from paisa_pilot.insights.coverage import AccountCoverage, check_coverage
 from paisa_pilot.insights.data import Period, Txn, month_end, month_start, previous_months
+from paisa_pilot.insights.loans import LoanStatus, loan_status
+from paisa_pilot.insights.odd_charges import OddCharge, odd_charges
+from paisa_pilot.insights.recurring import Recurring, Subscriptions, find_recurring, subscriptions
 from paisa_pilot.insights.spending import USUAL_MONTHS, SpendingMonth, spending_month
 from paisa_pilot.insights.summary import MonthlySummary, monthly_summary
+from paisa_pilot.storage.loans import dismissed_keys, list_loans
+from paisa_pilot.storage.payees import load_names
 from paisa_pilot.storage.preferences import list_budgets, load_settings
 from paisa_pilot.storage.queries import list_accounts
 from paisa_pilot.storage.schema import statements, transactions
+
+HISTORY_MONTHS = 12  # how far back recurring payments and odd charges look
+
+
+@dataclass(frozen=True)
+class RecurringReport:
+    subscriptions: Subscriptions
+    recurring: tuple[Recurring, ...]  # every repeating payment, rent and EMIs included
+
+
+@dataclass(frozen=True)
+class LoansReport:
+    loans: tuple[LoanStatus, ...]
+    proposals: tuple[Recurring, ...]  # EMIs found in the statements, not yet confirmed
 
 
 def load_txns(conn: Connection, start: date, end: date) -> list[Txn]:
@@ -21,7 +41,10 @@ def load_txns(conn: Connection, start: date, end: date) -> list[Txn]:
         .where(t.txn_date.between(start, end))
         .order_by(t.txn_date, t.id)
     )
-    return [Txn(*row) for row in rows]
+    names = load_names(conn)
+    return [
+        Txn(*row, payee_name=names.get(payee_key(row.narration, row.direction))) for row in rows
+    ]
 
 
 def load_periods(conn: Connection) -> list[Period]:
@@ -73,6 +96,60 @@ def summary_of(conn: Connection, month: date, today: date) -> MonthlySummary | N
     if not latest:
         return None
     # Rows after the month are loaded too: they show how far each account's data runs.
-    start = previous_months(month, USUAL_MONTHS)[-1]
+    start = previous_months(month, HISTORY_MONTHS)[-1]
     txns = load_txns(conn, start, max(month_end(month), *latest.values()))
-    return monthly_summary(txns, month, coverage, load_settings(conn), list_budgets(conn))
+    last_day = month_end(month)
+    upto = [t for t in txns if t.txn_date <= last_day]
+    repeats = find_recurring(upto, {account: last_day for account in latest})
+    return monthly_summary(
+        txns,
+        month,
+        coverage,
+        load_settings(conn),
+        list_budgets(conn),
+        recurring={(r.account, r.payee_key) for r in repeats},
+    )
+
+
+def _history(conn: Connection, today: date) -> tuple[list[Txn], dict[str, date], date] | None:
+    """Rows from 12 months before the current month, each account's data-up-to date, and
+    the current month."""
+    settings = load_settings(conn)
+    latest = latest_dates(conn, coverage_now(conn, today))
+    if not latest:
+        return None
+    chosen = [a for a in settings.liquid_accounts if a in latest] or list(latest)
+    month = month_start(max(latest[a] for a in chosen))
+    start = previous_months(month, HISTORY_MONTHS)[-1]
+    return load_txns(conn, start, max(latest.values())), latest, month
+
+
+def recurring_now(conn: Connection, today: date) -> RecurringReport | None:
+    history = _history(conn, today)
+    if history is None:
+        return None
+    txns, latest, _ = history
+    items = find_recurring(txns, latest)
+    loan_payees = {loan.payee_key for loan in list_loans(conn)}
+    return RecurringReport(subscriptions(items, loan_payees), tuple(items))
+
+
+def odd_charges_now(conn: Connection, today: date) -> list[OddCharge]:
+    """Alerts for this month and last month, minus the dismissed ones."""
+    history = _history(conn, today)
+    if history is None:
+        return []
+    txns, _, month = history
+    since = previous_months(month, 1)[0]
+    return odd_charges(txns, since, dismissed_keys(conn))
+
+
+def loans_now(conn: Connection, today: date) -> LoansReport:
+    stored = list_loans(conn)
+    history = _history(conn, today)
+    items = [] if history is None else find_recurring(history[0], history[1])
+    taken = {loan.payee_key for loan in stored}
+    proposals = tuple(
+        r for r in items if r.category == "emi" and r.active and r.payee_key not in taken
+    )
+    return LoansReport(tuple(loan_status(loan) for loan in stored), proposals)

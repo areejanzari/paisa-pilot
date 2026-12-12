@@ -158,3 +158,16 @@ def test_summary_names_counted_and_left_out_accounts(txn):
     rows = [txn(DAY, 100, "food", account="a"), txn(date(2026, 10, 20), 100, "food", account="b")]
     s = summary(rows)
     assert (s.accounts, s.behind) == (("a",), ("b",))
+
+
+def test_summary_splits_recurring_and_one_off(txn):
+    rows = [
+        txn(DAY, 199, "entertainment", narration="UPI/DR/1/STREAMY"),
+        txn(DAY, 300, "food", narration="UPI/DR/2/CAFE"),
+        txn(DAY, 900, "self_transfer", narration="UPI/DR/3/ME"),
+    ]
+    pairs = {("a", rows[0].payee_key), ("a", rows[2].payee_key)}
+    s = monthly_summary(rows, NOV, [], UserSettings(), {}, recurring=pairs)
+    assert (s.recurring_paise, s.one_off_paise, s.spending_paise) == (199_00, 300_00, 499_00)
+    plain = summary(rows)
+    assert (plain.recurring_paise, plain.one_off_paise) == (0, 499_00)
