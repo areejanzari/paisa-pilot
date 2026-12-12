@@ -82,6 +82,46 @@ settings = Table(
     CheckConstraint("id = 1", name="single_row"),
 )
 
+payee_names = Table(
+    "payee_names",
+    metadata,
+    Column("payee_key", Text, primary_key=True),  # categoriser.payee_key
+    Column("name", String(40), nullable=False),
+    Column("source", String(8), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("source IN ('llm', 'user')", name="source"),
+)
+
+dismissed_alerts = Table(
+    "dismissed_alerts",
+    metadata,
+    Column("key", String(80), primary_key=True),  # OddCharge.key, e.g. 'duplicate:123'
+    Column("dismissed_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+LOAN_KINDS = ("home", "car", "personal", "education", "gold", "other")
+
+loans = Table(
+    "loans",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column("payee_key", Text, nullable=False, unique=True),  # the EMI's payee
+    Column("lender", String(64), nullable=False),
+    Column("kind", String(16), nullable=False),
+    Column("purpose", String(64)),
+    Column("rate_bps", Integer, nullable=False),  # 10.5% a year = 1050
+    Column("outstanding_paise", BigInteger, nullable=False),
+    Column("remaining_months", Integer, nullable=False),
+    Column("emi_paise", BigInteger, nullable=False),
+    Column("as_of", Date, nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(f"kind IN {LOAN_KINDS}", name="kind"),
+    CheckConstraint("rate_bps BETWEEN 0 AND 5000", name="rate_range"),
+    CheckConstraint("outstanding_paise > 0", name="outstanding_positive"),
+    CheckConstraint("remaining_months BETWEEN 1 AND 600", name="months_range"),
+    CheckConstraint("emi_paise > 0", name="emi_positive"),
+)
+
 budgets = Table(
     "budgets",
     metadata,

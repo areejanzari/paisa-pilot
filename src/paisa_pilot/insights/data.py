@@ -19,6 +19,7 @@ class Txn:
     amount_paise: int
     narration: str
     category: str | None
+    payee_name: str | None = None  # from payee_names; None when no name is stored
 
     @property
     def payee_key(self) -> str:
@@ -59,3 +60,8 @@ def merchant_label(narration: str, direction: str) -> str:
     while rest and rest[0] in CHANNEL_WORDS:
         rest.pop(0)
     return " ".join(rest or words)
+
+
+def display_name(t: Txn) -> str:
+    """The stored shop name, or one cleaned from the narration when there is none."""
+    return t.payee_name or merchant_label(t.narration, t.direction)

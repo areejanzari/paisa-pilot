@@ -1,8 +1,15 @@
+from dataclasses import replace
 from datetime import date
 
 import pytest
 
-from paisa_pilot.insights.data import merchant_label, month_end, month_start, previous_months
+from paisa_pilot.insights.data import (
+    display_name,
+    merchant_label,
+    month_end,
+    month_start,
+    previous_months,
+)
 
 
 def test_month_helpers():
@@ -35,3 +42,9 @@ def test_txn_payee_key_ignores_reference_numbers(txn):
     one = txn(date(2026, 12, 1), 10, "food", narration="UPI/DR/111/SWIGGY")
     two = txn(date(2026, 12, 2), 10, "food", narration="UPI/DR/222/SWIGGY")
     assert one.payee_key == two.payee_key == "debit:UPI DR SWIGGY"
+
+
+def test_display_name_prefers_the_stored_name(txn):
+    plain = txn(date(2026, 12, 1), 10, "food", narration="UPI/DR/111/SWIGGY")
+    assert display_name(plain) == "SWIGGY"
+    assert display_name(replace(plain, payee_name="Swiggy")) == "Swiggy"

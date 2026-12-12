@@ -134,3 +134,8 @@ def test_amounts_in_words_fail_the_check(summary, reply):
 
 def test_instructions_forbid_any_advice():
     assert "do not give any advice" in paragraph.INSTRUCTIONS.lower()
+
+
+def test_facts_name_recurring_and_one_off(summary):
+    facts = facts_text(summary)
+    assert "Recurring payments: ₹" in facts and "One-off spending: ₹" in facts

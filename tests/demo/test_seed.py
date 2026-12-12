@@ -4,11 +4,12 @@ from datetime import date
 import pytest
 from sqlalchemy import func, select
 
-from paisa_pilot.categoriser import Category
+from paisa_pilot.categoriser import Category, payee_key
 from paisa_pilot.demo.pdf import render_statement
 from paisa_pilot.demo.priya import generate
 from paisa_pilot.demo.seed import reset_demo, seed_demo, wipe
 from paisa_pilot.importer import import_statement
+from paisa_pilot.storage.payees import clean_name, load_names
 from paisa_pilot.storage.preferences import list_budgets, load_settings, set_budget
 from paisa_pilot.storage.schema import statements, transactions
 
@@ -90,3 +91,13 @@ def test_uploading_a_generated_pdf_after_seeding_says_already_imported(conn):
     _, saved = import_statement(conn, render_statement(DATA.statements[-1]), "priya-savings")
 
     assert saved.already_imported
+
+
+def test_seed_saves_payee_names(conn):
+    wipe(conn)
+    seed_demo(conn, DATA)
+    names = load_names(conn)
+    assert names[payee_key("UPI/DR/1/SWIGGY", "debit")] == "SWIGGY"
+    assert payee_key("SMS ALERT CHGS/1", "debit") not in names
+    assert payee_key("UPI/DR/1/ANKIT VERMA", "debit") not in names  # a person, not a shop
+    assert all(clean_name(name) == name for name in names.values())
