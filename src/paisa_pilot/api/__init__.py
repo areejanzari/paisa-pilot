@@ -4,7 +4,7 @@ from typing import Literal
 
 from fastapi import FastAPI
 
-from paisa_pilot.api import health, insights, loans, payees, preferences, uploads
+from paisa_pilot.api import health, insights, ious, loans, payees, preferences, uploads
 from paisa_pilot.config import get_mode
 
 Mode = Literal["real", "demo"]
@@ -20,6 +20,7 @@ def create_app(mode: Mode | None = None) -> FastAPI:
     app.include_router(insights.router)
     app.include_router(payees.router)
     app.include_router(loans.router)
+    app.include_router(ious.router)
     return app
 
 

@@ -101,3 +101,36 @@ def test_seed_saves_payee_names(conn):
     assert payee_key("SMS ALERT CHGS/1", "debit") not in names
     assert payee_key("UPI/DR/1/ANKIT VERMA", "debit") not in names  # a person, not a shop
     assert all(clean_name(name) == name for name in names.values())
+
+
+def test_seed_marks_ankit(conn):
+    from paisa_pilot.storage.ious import list_ious, list_repayments
+
+    reset_demo(conn, DATA)
+    [iou] = list_ious(conn)
+    assert (iou.kind, iou.owed_paise, iou.person) == ("lent", 6_000_00, "Ankit")
+    debit = conn.execute(
+        select(
+            transactions.c.narration, transactions.c.direction, transactions.c.amount_paise
+        ).where(transactions.c.id == iou.txn_id)
+    ).one()
+    assert (debit.direction, debit.amount_paise) == ("debit", 6_000_00)
+    assert "ANKIT VERMA" in debit.narration
+    [repayment] = list_repayments(conn)
+    assert (repayment.iou_id, repayment.amount_paise) == (iou.id, 2_000_00)
+
+
+def test_reset_clears_ious(conn):
+    from paisa_pilot.storage.ious import add_iou, list_ious
+
+    reset_demo(conn, DATA)
+    unmarked = conn.execute(
+        select(transactions.c.id).where(
+            transactions.c.category == "person_transfer",
+            transactions.c.direction == "debit",
+            transactions.c.amount_paise == 1_800_00,
+        )
+    ).scalar_one()
+    add_iou(conn, txn_id=unmarked, kind="lent", owed_paise=1_800_00, person="X", note=None)
+    reset_demo(conn, DATA)
+    assert len(list_ious(conn)) == 1

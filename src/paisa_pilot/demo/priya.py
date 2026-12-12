@@ -74,6 +74,17 @@ class DemoCardBill:
 
 
 @dataclass(frozen=True)
+class DemoIou:
+    """A transfer to a person that the owner marked, with the repayments she confirmed."""
+
+    lent_on: date
+    kind: str
+    owed_paise: int
+    person: str
+    confirmed: tuple[date, ...]  # dates of credits from the same person, counted in full
+
+
+@dataclass(frozen=True)
 class DemoData:
     account: str
     statements: tuple[DemoStatement, ...]
@@ -81,6 +92,7 @@ class DemoData:
     card_bills: tuple[DemoCardBill, ...]
     settings: UserSettings
     budgets: dict[Category, int]
+    ious: tuple[DemoIou, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -215,7 +227,10 @@ class _Builder:
                 self.upi(rng, day, rng.choice(names), rng.randint(*rupees), category)
                 day += timedelta(days=rng.randint(low, high))
 
-    def friend(self) -> None:
+    def friend(self) -> tuple[DemoIou, ...]:
+        """Transfers to Ankit. The ₹6,000 is marked as lent with the ₹2,000 repayment confirmed;
+        the ₹1,500 is left to confirm and the ₹1,800 to mark, so both can be shown live."""
+        days = []
         for back, day, direction, rupees in [
             (4, 14, Direction.DEBIT, 6_000),
             (3, 2, Direction.CREDIT, 2_000),
@@ -226,6 +241,8 @@ class _Builder:
             way = "DR" if direction is Direction.DEBIT else "CR"
             narration = f"UPI/{way}/{self.ref(self.stream(start, 'friend'))}/ANKIT VERMA"
             self.add(start.replace(day=day), narration, direction, rupees, Category.PERSON_TRANSFER)
+            days.append(start.replace(day=day))
+        return (DemoIou(days[0], "lent", 6_000_00, "Ankit", (days[1],)),)
 
     def this_month_oddities(self) -> None:
         current = self.starts[-1]
@@ -301,7 +318,7 @@ def generate(end: date, seed: int = 42) -> DemoData:
         ["BIGBASKET", "BLINKIT", "DMART"], (4, 8), (4, 8), (800, 2_400), Category.GROCERIES
     )
     builder.every_few_days(["SWIGGY", "ZOMATO"], (2, 4), (1, 2), (250, 700), Category.FOOD)
-    builder.friend()
+    ious = builder.friend()
     builder.this_month_oddities()
     builder.card_bills()
     return DemoData(
@@ -313,4 +330,5 @@ def generate(end: date, seed: int = 42) -> DemoData:
             liquid_accounts=[ACCOUNT], nudge_categories=[Category.FOOD, Category.SHOPPING]
         ),
         budgets={Category.FOOD: 600_000, Category.SHOPPING: 500_000},
+        ious=ious,
     )

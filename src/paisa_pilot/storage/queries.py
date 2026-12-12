@@ -6,7 +6,8 @@ from datetime import date
 from sqlalchemy import Connection, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 
-from paisa_pilot.storage.schema import transactions
+from paisa_pilot.insights.emergency import AccountBalance
+from paisa_pilot.storage.schema import statements, transactions
 
 
 @dataclass(frozen=True)
@@ -114,3 +115,33 @@ def totals_by_category(
         CategoryTotal(name, direction, count, int(paise))
         for name, direction, count, paise in conn.execute(query)
     ]
+
+
+def latest_balances(conn: Connection) -> tuple[dict[str, AccountBalance], list[str]]:
+    """Each account's latest known balance, and the accounts that have none.
+
+    The later of the newest statement closing balance (true at the period end) and the newest
+    transaction's printed balance. On the same day the statement wins.
+    """
+    s, t = statements.c, transactions.c
+    closing = conn.execute(
+        select(s.account, s.period_end, s.closing_balance_paise)
+        .where(s.closing_balance_paise.is_not(None), s.period_end.is_not(None))
+        .ext(distinct_on(s.account))
+        .order_by(s.account, s.period_end.desc(), s.id.desc())
+    ).all()
+    rows = conn.execute(
+        select(t.account, t.txn_date, t.balance_paise)
+        .where(t.balance_paise.is_not(None))
+        .ext(distinct_on(t.account))
+        .order_by(t.account, t.txn_date.desc(), t.id.desc())
+    ).all()
+    found: dict[str, AccountBalance] = {}
+    for account, day, paise in rows:
+        found[account] = AccountBalance(account, day, paise)
+    for account, day, paise in closing:
+        if account not in found or day >= found[account].as_of:
+            found[account] = AccountBalance(account, day, paise)
+    known = set(conn.execute(select(t.account).distinct()).scalars())
+    known |= set(conn.execute(select(s.account).distinct()).scalars())
+    return found, sorted(known - set(found))

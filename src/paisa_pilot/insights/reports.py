@@ -3,21 +3,32 @@
 from dataclasses import dataclass, replace
 from datetime import date
 
-from sqlalchemy import Connection, select
+from sqlalchemy import Connection, func, select
 
 from paisa_pilot.categoriser import payee_key
 from paisa_pilot.insights.coverage import AccountCoverage, check_coverage
 from paisa_pilot.insights.data import Period, Txn, month_end, month_start, previous_months
+from paisa_pilot.insights.emergency import EmergencyCover, emergency_cover
+from paisa_pilot.insights.forecast import Forecast, forecast
+from paisa_pilot.insights.ious import (
+    Iou,
+    IouStatus,
+    Repayment,
+    apply_ious,
+    iou_statuses,
+    owed_total,
+)
 from paisa_pilot.insights.loans import LoanStatus, loan_status
 from paisa_pilot.insights.odd_charges import OddCharge, odd_charges
 from paisa_pilot.insights.recurring import Recurring, Subscriptions, find_recurring, subscriptions
 from paisa_pilot.insights.spending import USUAL_MONTHS, SpendingMonth, spending_month
 from paisa_pilot.insights.summary import MonthlySummary, monthly_summary
+from paisa_pilot.storage.ious import list_ious, list_repayments
 from paisa_pilot.storage.loans import dismissed_keys, list_loans
 from paisa_pilot.storage.payees import load_names
 from paisa_pilot.storage.preferences import list_budgets, load_settings
-from paisa_pilot.storage.queries import list_accounts
-from paisa_pilot.storage.schema import statements, transactions
+from paisa_pilot.storage.queries import latest_balances, list_accounts
+from paisa_pilot.storage.schema import ious, statements, transactions
 
 HISTORY_MONTHS = 12  # how far back recurring payments and odd charges look
 
@@ -32,6 +43,12 @@ class RecurringReport:
 class LoansReport:
     loans: tuple[LoanStatus, ...]
     proposals: tuple[Recurring, ...]  # EMIs found in the statements, not yet confirmed
+
+
+@dataclass(frozen=True)
+class IousReport:
+    ious: tuple[IouStatus, ...]
+    owed_paise: int  # still owed to the owner, all IOUs together
 
 
 def load_txns(conn: Connection, start: date, end: date) -> list[Txn]:
@@ -58,6 +75,10 @@ def load_periods(conn: Connection) -> list[Period]:
     return [Period(*row) for row in rows]
 
 
+def load_ious(conn: Connection) -> tuple[list[Iou], list[Repayment]]:
+    return list_ious(conn), list_repayments(conn)
+
+
 def coverage_now(conn: Connection, today: date) -> list[AccountCoverage]:
     return check_coverage(load_periods(conn), today, load_settings(conn).stale_data_days)
 
@@ -81,7 +102,7 @@ def spending_now(conn: Connection, today: date) -> SpendingMonth | None:
     chosen = [a for a in settings.liquid_accounts if a in latest] or list(latest)
     month = month_start(max(latest[a] for a in chosen))
     start = previous_months(month, USUAL_MONTHS)[-1]
-    txns = load_txns(conn, start, max(latest.values()))
+    txns = apply_ious(load_txns(conn, start, max(latest.values())), *load_ious(conn))
     result = spending_month(txns, coverage, settings, list_budgets(conn), today)
     if result is None:
         return None
@@ -102,7 +123,7 @@ def summary_of(conn: Connection, month: date, today: date) -> MonthlySummary | N
     upto = [t for t in txns if t.txn_date <= last_day]
     repeats = find_recurring(upto, {account: last_day for account in latest})
     return monthly_summary(
-        txns,
+        apply_ious(txns, *load_ious(conn)),
         month,
         coverage,
         load_settings(conn),
@@ -153,3 +174,61 @@ def loans_now(conn: Connection, today: date) -> LoansReport:
         r for r in items if r.category == "emi" and r.active and r.payee_key not in taken
     )
     return LoansReport(tuple(loan_status(loan) for loan in stored), proposals)
+
+
+def emergency_now(conn: Connection, today: date) -> EmergencyCover | None:
+    history = _history(conn, today)
+    if history is None:
+        return None
+    txns, _, month = history
+    balances, no_balance = latest_balances(conn)
+    return emergency_cover(
+        balances,
+        no_balance,
+        apply_ious(txns, *load_ious(conn)),
+        coverage_now(conn, today),
+        load_settings(conn),
+        month,
+        today,
+    )
+
+
+def forecast_now(conn: Connection, today: date) -> Forecast | None:
+    """Card bills join in Module 6; until then the forecast says they aren't tracked."""
+    history = _history(conn, today)
+    if history is None:
+        return None
+    txns, latest, _ = history
+    balances, no_balance = latest_balances(conn)
+    items = find_recurring(txns, latest)
+    return forecast(balances, no_balance, txns, items, load_settings(conn), today)
+
+
+def ious_now(conn: Connection, today: date) -> IousReport:
+    """Every IOU, with rows back to the oldest one so an old IOU still shows."""
+    history = _history(conn, today)
+    if history is None:
+        return IousReport((), 0)
+    txns, latest, month = history
+    start = previous_months(month, HISTORY_MONTHS)[-1]
+    oldest = conn.execute(
+        select(func.min(transactions.c.txn_date)).join(ious, ious.c.txn_id == transactions.c.id)
+    ).scalar()
+    if oldest is not None and oldest < start:
+        txns = load_txns(conn, oldest, max(latest.values()))
+    statuses = iou_statuses(*load_ious(conn), txns, dismissed_keys(conn))
+    return IousReport(tuple(statuses), owed_total(statuses))
+
+
+def iou_candidates(conn: Connection, today: date) -> list[Txn]:
+    """Transfers to people, not yet marked, newest first."""
+    history = _history(conn, today)
+    if history is None:
+        return []
+    marked = {iou.txn_id for iou in list_ious(conn)}
+    rows = [
+        t
+        for t in history[0]
+        if t.direction == "debit" and t.category == "person_transfer" and t.id not in marked
+    ]
+    return sorted(rows, key=lambda t: (t.txn_date, t.id), reverse=True)

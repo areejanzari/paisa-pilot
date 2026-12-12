@@ -122,6 +122,38 @@ loans = Table(
     CheckConstraint("emi_paise > 0", name="emi_positive"),
 )
 
+IOU_KINDS = ("lent", "split")
+
+ious = Table(
+    "ious",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column(
+        "txn_id",
+        ForeignKey("transactions.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    ),
+    Column("kind", String(8), nullable=False),
+    Column("owed_paise", BigInteger, nullable=False),
+    Column("person", String(40), nullable=False),  # typed by the owner, never sent to a model
+    Column("note", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(f"kind IN {IOU_KINDS}", name="kind"),
+    CheckConstraint("owed_paise > 0", name="owed_positive"),
+)
+
+iou_repayments = Table(
+    "iou_repayments",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column("iou_id", ForeignKey("ious.id", ondelete="CASCADE"), nullable=False),
+    Column("txn_id", ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False),
+    Column("amount_paise", BigInteger, nullable=False),
+    CheckConstraint("amount_paise > 0", name="amount_positive"),
+    UniqueConstraint("iou_id", "txn_id", name="uq_iou_repayments_iou_txn"),
+)
+
 budgets = Table(
     "budgets",
     metadata,

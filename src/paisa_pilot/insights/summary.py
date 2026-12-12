@@ -10,6 +10,7 @@ from paisa_pilot.categoriser import Category
 from paisa_pilot.insights.coverage import AccountCoverage, Gap, gaps_overlapping
 from paisa_pilot.insights.data import Txn, display_name
 from paisa_pilot.insights.spending import (
+    OWED_TO_ME,
     category_of,
     counts_as_spending,
     covered_to,
@@ -20,7 +21,13 @@ from paisa_pilot.storage.preferences import UserSettings
 
 # Money moved, returned or paid back is not income.
 NOT_INCOME = frozenset(
-    {Category.SELF_TRANSFER, Category.REFUND, Category.PERSON_TRANSFER, Category.INVESTMENT}
+    {
+        Category.SELF_TRANSFER,
+        Category.REFUND,
+        Category.PERSON_TRANSFER,
+        Category.INVESTMENT,
+        OWED_TO_ME,
+    }
 )
 TOP_MERCHANTS = 10
 BIGGEST = 5

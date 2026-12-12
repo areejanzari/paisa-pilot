@@ -145,3 +145,60 @@ def test_reset_clears_loans_and_dismissals(priya_db):
     )
     wipe(priya_db)
     assert list_loans(priya_db) == [] and dismissed_keys(priya_db) == set()
+
+
+def test_money_ahead_on_priya(priya_db):
+    from paisa_pilot.insights.reports import (
+        emergency_now,
+        forecast_now,
+        iou_candidates,
+        ious_now,
+    )
+
+    report = ious_now(priya_db, END)
+    [status] = report.ious
+    assert (status.iou.person, status.lent_on, status.outstanding_paise) == (
+        "Ankit",
+        date(2026, 8, 14),
+        4_000_00,
+    )
+    assert report.owed_paise == 4_000_00
+    assert [(s.txn_date, s.unused_paise) for s in status.suggestions] == [
+        (date(2026, 10, 9), 1_500_00)
+    ]
+    [candidate] = iou_candidates(priya_db, END)
+    assert (candidate.txn_date, candidate.amount_paise) == (date(2026, 11, 20), 1_800_00)
+
+    f = forecast_now(priya_db, END)
+    assert (f.as_of, f.salary_date, f.salary_day_source) == (END, date(2027, 1, 1), "history")
+    assert [e.name for e in f.expected] == ["JIOHOTSTAR", "AIRTEL POSTPAID", "APPLE ICLOUD"]
+    assert f.card_bills_tracked is False
+    assert f.forecast_paise == f.balance_paise - f.expected_paise
+
+    cover = emergency_now(priya_db, END)
+    assert len(cover.months_used) == 3
+    assert cover.cover_months is not None and cover.target_months == 6
+    assert [b.account for b in cover.balances] == ["priya-savings"]
+
+
+def test_marking_moves_money_out_of_spending(priya_db):
+    from paisa_pilot.storage.ious import delete_iou, list_ious
+
+    august = date(2026, 8, 1)
+    marked = summary_of(priya_db, august, END)
+    owed = next(line for line in marked.lines if line.category == "owed_to_me")
+    assert (owed.total_paise, owed.counted) == (6_000_00, False)
+    assert sum(line.total_paise for line in marked.lines) == marked.debits_paise
+    [iou] = list_ious(priya_db)
+    delete_iou(priya_db, iou.id)
+    unmarked = summary_of(priya_db, august, END)
+    assert unmarked.spending_paise - marked.spending_paise == 6_000_00
+
+
+def test_empty_database_money_ahead(conn):
+    from paisa_pilot.insights.reports import emergency_now, forecast_now, ious_now
+
+    wipe(conn)
+    assert emergency_now(conn, END) is None
+    assert forecast_now(conn, END) is None
+    assert ious_now(conn, END).ious == ()
