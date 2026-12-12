@@ -14,7 +14,8 @@ from paisa_pilot.insights.coverage import AccountCoverage, Gap, covers, gaps_ove
 from paisa_pilot.insights.data import Txn, month_end, month_start, previous_months
 from paisa_pilot.storage.preferences import UserSettings
 
-NOT_SPENDING = frozenset({Category.SELF_TRANSFER, Category.INVESTMENT})
+OWED_TO_ME = "owed_to_me"  # money lent or paid back, marked by the owner; never stored
+NOT_SPENDING = frozenset({Category.SELF_TRANSFER, Category.INVESTMENT, OWED_TO_ME})
 UNCATEGORISED = "uncategorised"
 NUDGE_AFTER_DAY = 10
 USUAL_MONTHS = 3

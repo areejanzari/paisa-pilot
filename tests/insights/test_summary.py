@@ -171,3 +171,29 @@ def test_summary_splits_recurring_and_one_off(txn):
     assert (s.recurring_paise, s.one_off_paise, s.spending_paise) == (199_00, 300_00, 499_00)
     plain = summary(rows)
     assert (plain.recurring_paise, plain.one_off_paise) == (0, 499_00)
+
+
+def test_owed_line_keeps_summary_exact(txn):
+    from paisa_pilot.insights.ious import Iou, apply_ious
+
+    split = txn(DAY, 1800, "person_transfer", narration="UPI/DR/1/ANKIT VERMA")
+    rows = [split, txn(DAY, 500, "food")]
+    s = summary(apply_ious(rows, [Iou(1, split.id, "split", 900_00, "Ankit", None)], []))
+    owed = next(item for item in s.lines if item.category == "owed_to_me")
+    assert (owed.total_paise, owed.counted) == (900_00, False)
+    assert sum(item.total_paise for item in s.lines) == s.debits_paise == 2_300_00
+    assert s.spending_paise == 1_400_00
+
+
+def test_confirmed_repayment_not_in_income(txn):
+    from paisa_pilot.insights.ious import Iou, Repayment, apply_ious
+
+    lent = txn(date(2026, 10, 5), 6000, "person_transfer", narration="UPI/DR/1/ANKIT VERMA")
+    back = txn(DAY, 2000, None, narration="UPI/CR/2/ANKIT VERMA", direction="credit")
+    pay = txn(DAY, 90000, "salary", direction="credit")
+    rows = apply_ious(
+        [lent, back, pay],
+        [Iou(1, lent.id, "lent", 6_000_00, "Ankit", None)],
+        [Repayment(1, back.id, 2_000_00)],
+    )
+    assert summary(rows).income_paise == 90_000_00

@@ -14,6 +14,8 @@ from paisa_pilot.api.deps import ConnDep, WriterDep
 from paisa_pilot.insights.paragraph import write_paragraph
 from paisa_pilot.insights.reports import (
     coverage_now,
+    emergency_now,
+    forecast_now,
     odd_charges_now,
     recurring_now,
     spending_now,
@@ -114,3 +116,19 @@ def dismiss_odd_charge(key: str, conn: ConnDep) -> Response:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no such alert")
     dismiss(conn, key)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/emergency-cover")
+def get_emergency_cover(conn: ConnDep) -> dict[str, Any]:
+    cover = emergency_now(conn, date.today())
+    if cover is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no transactions yet")
+    return as_json(cover)
+
+
+@router.get("/forecast")
+def get_forecast(conn: ConnDep) -> dict[str, Any]:
+    result = forecast_now(conn, date.today())
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no transactions yet")
+    return as_json(result)

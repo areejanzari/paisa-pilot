@@ -6,13 +6,14 @@ an upload, so the demo runs the same parser, checks and duplicate detection as r
 
 from dataclasses import dataclass
 
-from sqlalchemy import Connection, bindparam, delete, update
+from sqlalchemy import Connection, bindparam, delete, select, update
 
 from paisa_pilot.categoriser import UNNAMED, payee_key
 from paisa_pilot.demo.pdf import render_statement
-from paisa_pilot.demo.priya import DemoData
+from paisa_pilot.demo.priya import DemoData, DemoIou
 from paisa_pilot.importer import import_statement
 from paisa_pilot.parsers.bank.statement import Status
+from paisa_pilot.storage.ious import add_iou, add_repayment
 from paisa_pilot.storage.payees import clean_name, save_name
 from paisa_pilot.storage.preferences import save_settings, set_budget
 from paisa_pilot.storage.repository import with_occurrence
@@ -87,10 +88,39 @@ def seed_demo(conn: Connection, data: DemoData) -> SeedResult:
             name = clean_name(t.narration.rsplit("/", 1)[-1])
             if name is not None:
                 save_name(conn, payee_key(t.narration, t.direction.value), name, "llm")
+    for marked in data.ious:
+        _mark(conn, data.account, marked)
     save_settings(conn, data.settings)
     for category, limit_paise in data.budgets.items():
         set_budget(conn, category, limit_paise)
     return SeedResult(statements=len(data.statements), transactions=inserted)
+
+
+def _person_transfer(conn: Connection, account: str, day, direction: str) -> tuple[int, int]:
+    c = transactions.c
+    return conn.execute(
+        select(c.id, c.amount_paise).where(
+            c.account == account,
+            c.txn_date == day,
+            c.direction == direction,
+            c.category == "person_transfer",
+        )
+    ).one()
+
+
+def _mark(conn: Connection, account: str, marked: DemoIou) -> None:
+    debit_id, _ = _person_transfer(conn, account, marked.lent_on, "debit")
+    iou = add_iou(
+        conn,
+        txn_id=debit_id,
+        kind=marked.kind,
+        owed_paise=marked.owed_paise,
+        person=marked.person,
+        note=None,
+    )
+    for day in marked.confirmed:
+        credit_id, paise = _person_transfer(conn, account, day, "credit")
+        add_repayment(conn, iou.id, credit_id, paise)
 
 
 def reset_demo(conn: Connection, data: DemoData) -> SeedResult:
