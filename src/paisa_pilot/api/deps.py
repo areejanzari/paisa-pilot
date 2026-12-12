@@ -8,6 +8,7 @@ from sqlalchemy import Connection
 
 from paisa_pilot.categoriser import Classify
 from paisa_pilot.db import get_engine
+from paisa_pilot.insights.paragraph import Writer, openai_writer
 from paisa_pilot.llm_classifier import MissingSettings, openai_classifier
 
 
@@ -31,3 +32,14 @@ def get_classifier() -> Classify | None:
 
 
 ClassifierDep = Annotated[Classify | None, Depends(get_classifier)]
+
+
+def get_writer() -> Writer | None:
+    """The OpenAI paragraph writer, or None when OPENAI_API_KEY or OPENAI_MODEL is not set."""
+    try:
+        return openai_writer()
+    except MissingSettings:
+        return None
+
+
+WriterDep = Annotated[Writer | None, Depends(get_writer)]
