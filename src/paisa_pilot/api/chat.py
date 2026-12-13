@@ -5,9 +5,14 @@ called; past it, nothing is sent to the model that day. One question is also sto
 it passes its own token limit. The Bedrock guardrail checks the question and the answer;
 a refused question still costs REFUSED_TOKENS, so refusals can't be sent without limit.
 Every question is traced for the owner when Langfuse is set up.
+
+Memory: the last turns of the conversation (sent back by its id) and the remembered facts
+are loaded before the question, and the turn is saved after it. A daily-limit stop or a
+model error leaves the conversation as it was.
 """
 
-from datetime import date
+from dataclasses import asdict
+from datetime import UTC, date, datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -18,6 +23,7 @@ from paisa_pilot.chat import ChatReply, chat
 from paisa_pilot.config import get_settings
 from paisa_pilot.guardrails.intent import ModelIntentChecker
 from paisa_pilot.jsonable import as_json
+from paisa_pilot.memory import keep_memory, open_memory
 from paisa_pilot.storage.chat_usage import reserve_question, settle_question
 from paisa_pilot.storage.install import install_id
 from paisa_pilot.tracing import NO_TRACER
@@ -43,6 +49,7 @@ class ChatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=500)
+    conversation_id: str | None = Field(None, max_length=36)  # from an earlier answer
 
 
 def charged_tokens(reply: ChatReply) -> tuple[int, int]:
@@ -71,11 +78,12 @@ async def post_chat(
 
     settings = get_settings()
     today = date.today()
+    now = datetime.now(UTC)
     mode = request.app.state.mode
-    user_id = "demo"
-    if mode != "demo" and tracer is not NO_TRACER:  # the id is only needed for traces
-        with usage_tx() as conn:
-            user_id = install_id(conn)
+    with usage_tx() as conn:
+        me = install_id(conn)  # whose memory; accounts can come later
+        conversation_id, memory = open_memory(conn, me, body.conversation_id, now)
+    user_id = "demo" if mode == "demo" or tracer is NO_TRACER else me
     trace = tracer.start(question, user_id, [mode, "guardrail:on" if guard else "guardrail:off"])
 
     with usage_tx() as conn:
@@ -83,7 +91,14 @@ async def post_chat(
     if not reserved:
         limit = LIMIT_DEMO if mode == "demo" else LIMIT_REAL
         trace.finish(limit, "limit_reached", 0, 0, 0)
-        return {"answer": limit, "status": "limit_reached", "attempts": 0, "trace": []}
+        return {
+            "answer": limit,
+            "status": "limit_reached",
+            "attempts": 0,
+            "trace": [],
+            "conversation_id": body.conversation_id,
+            "memory_suggestion": None,
+        }
 
     try:
         reply = await chat(
@@ -95,6 +110,7 @@ async def post_chat(
             guard=guard,
             trace=trace,
             intent=ModelIntentChecker(model) if guard is not None else None,
+            memory=memory,
         )
     except Exception as error:  # the model service down, a timeout, a bad key
         trace.finish("", "error", 0, 0, 0, error=type(error).__name__)
@@ -106,10 +122,23 @@ async def post_chat(
     used_in, used_out = charged_tokens(reply)
     with usage_tx() as conn:
         settle_question(conn, today, used_in, used_out, HOLD_TOKENS)
+        conversation_id = keep_memory(
+            conn,
+            me,
+            conversation_id,
+            question,
+            reply.answer,
+            reply.status,
+            reply.quoted_dates,
+            now,
+        )
     trace.finish(reply.answer, reply.status, reply.attempts, used_in, used_out)
+    suggestion = None if reply.suggestion is None else asdict(reply.suggestion)
     return {
         "answer": reply.answer,
         "status": reply.status,
         "attempts": reply.attempts,
         "trace": as_json(list(reply.trace)),
+        "conversation_id": conversation_id,
+        "memory_suggestion": suggestion,
     }

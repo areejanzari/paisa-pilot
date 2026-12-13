@@ -103,7 +103,7 @@ async def test_no_guard_behaves_as_before(scripted, gateways):
     trace = RecordingTrace()
     reply = await chat("anything odd?", scripted(said("Nothing odd.")), fixed(), TODAY, trace=trace)
     assert (reply.answer, reply.status, reply.attempts) == ("Nothing odd.", "checked", 1)
-    assert [name for name, _ in trace.events] == []
+    assert [name for name, _ in trace.events] == ["memory"]  # no guardrail events
 
 
 async def test_events_recorded(scripted, gateways):

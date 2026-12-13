@@ -96,17 +96,27 @@ def calculator_numbers(sources: Iterable[str]) -> set[Decimal]:
     return allowed_numbers(sources) | signed
 
 
-def _bad_dates(answer: str, dates: set[date]) -> tuple[str, list[str]]:
-    """The answer with its date mentions taken out, and those that match no date given."""
+def _bad_dates(
+    answer: str, dates: set[date], matched: set[date] | None = None
+) -> tuple[str, list[str]]:
+    """The answer with its date mentions taken out, and those that match no date given.
+    The given dates that a mention matched are added to `matched`."""
     bad: list[str] = []
+    matched = set() if matched is None else matched
+
+    def hits(test) -> bool:
+        found = {x for x in dates if test(x)}
+        matched.update(found)
+        return bool(found)
 
     def check(match: re.Match[str], kind: str) -> str:
         text = match[0]
         if kind == "iso":
             y, m, d = int(match[1]), int(match[2]), int(match[3])
-            ok = any((x.year, x.month, x.day) == (y, m, d) for x in dates)
+            ok = hits(lambda x: (x.year, x.month, x.day) == (y, m, d))
         elif kind == "month_year":
             m, y = _month(match[1]), int(match[2])
+            # A whole month quotes no single date, so it adds nothing to `matched`.
             ok = any((x.year, x.month) == (y, m) for x in dates)
         else:
             if kind == "day_month":
@@ -116,8 +126,8 @@ def _bad_dates(answer: str, dates: set[date]) -> tuple[str, list[str]]:
             if word == "may":  # the word 'may', not the month
                 return text
             m, d = _month(word), int(day)
-            ok = any(
-                (x.month, x.day) == (m, d) and (year is None or x.year == int(year)) for x in dates
+            ok = hits(
+                lambda x: (x.month, x.day) == (m, d) and (year is None or x.year == int(year))
             )
         if not ok:
             bad.append(text.strip())
@@ -128,6 +138,21 @@ def _bad_dates(answer: str, dates: set[date]) -> tuple[str, list[str]]:
     answer = MONTH_DAY.sub(lambda match: check(match, "month_day"), answer)
     answer = MONTH_YEAR.sub(lambda match: check(match, "month_year"), answer)
     return answer, bad
+
+
+def without_dates(text: str) -> str:
+    """The text with its date mentions taken out, so '3 Dec' doesn't allow the number 3.
+    Used for earlier answers, whose dates travel separately (see quoted_dates)."""
+    return _bad_dates(text, set())[0]
+
+
+def quoted_dates(answer: str, sources: Iterable[str]) -> tuple[date, ...]:
+    """The source dates the answer's date mentions matched, sorted. Saved with a checked
+    answer, so a later follow-up may quote the same dates."""
+    _, dates = _source_dates(sources)
+    matched: set[date] = set()
+    _bad_dates(answer, dates, matched)
+    return tuple(sorted(matched))
 
 
 def answer_problem(answer: str, sources: Iterable[str]) -> str | None:

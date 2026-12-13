@@ -250,3 +250,43 @@ install = Table(
     CheckConstraint("singleton", name="one_row"),
     UniqueConstraint("singleton"),
 )
+
+# Memory (Module 10). Every row carries a user id (the install id for now), so accounts can
+# come later without redoing memory.
+conversations = Table(
+    "conversations",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("user_id", String(36), nullable=False),
+    Column("last_at", DateTime(timezone=True), nullable=False),
+)
+
+conversation_turns = Table(
+    "conversation_turns",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column(
+        "conversation_id",
+        String(36),
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    ),
+    Column("question", Text, nullable=False),
+    Column("answer", Text, nullable=False),
+    Column("status", String(20), nullable=False),
+    Column("quoted_dates", Text, nullable=False, server_default=""),  # ISO dates, space-separated
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+memory_facts = Table(
+    "memory_facts",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column("user_id", String(36), nullable=False, index=True),
+    Column("subject", String(40), nullable=False),
+    Column("text", String(200), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("last_used_at", DateTime(timezone=True), nullable=False),
+    Column("uses", Integer, nullable=False, server_default="0"),
+)
