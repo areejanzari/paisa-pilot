@@ -193,6 +193,28 @@ def test_only_last_four_card_digits():
     assert {b.card_label for b in DATA.card_bills} == {c.label for c in DATA.cards}
 
 
+def test_cards_use_issuer_keys_and_senders():
+    assert {(c.label, c.issuer, c.sender) for c in DATA.cards} == {
+        ("hdfc-millennia", "hdfc", "statements@hdfc-cards.example"),
+        ("icici-amazon-pay", "icici", "statements@icici-cards.example"),
+    }
+
+
+def test_icici_statement_day_is_27():
+    days = {b.statement_date.day for b in DATA.card_bills if b.card_label == "icici-amazon-pay"}
+    assert days == {27}
+
+
+@pytest.mark.parametrize("year", [2027, 2028])
+def test_some_bill_is_always_upcoming(year):
+    """Whatever day the demo is reset, some bill is out and not yet paid."""
+    day = date(year, 1, 1)
+    while day.year == year:
+        bills = generate(day).card_bills
+        assert any(b.statement_date <= day < b.due_date - timedelta(days=3) for b in bills), day
+        day += timedelta(days=1)
+
+
 def test_demo_settings_and_budgets():
     assert DATA.account == ACCOUNT == "priya-savings"
     assert DATA.settings == UserSettings(

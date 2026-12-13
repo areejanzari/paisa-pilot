@@ -1,0 +1,12 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@other-cards.example;
+       dmarc=pass (p=NONE) header.from=other-cards.example
+From: Other Bank Cards <bills@other-cards.example>
+To: customer@mail.example
+Subject: Your credit card bill
+Date: Mon, 30 Nov 2026 18:00:00 +0530
+Message-ID: <golden-other@other-cards.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Your bill is ready. Total Amount Due: Rs 2,499.00 Minimum Amount Due: Rs 125.00 Due Date: 20/12/2026

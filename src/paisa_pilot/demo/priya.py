@@ -30,11 +30,19 @@ CHANNEL = {  # how each monthly payment shows up on the statement
 }
 NETFLIX_OLD, NETFLIX_NEW = 649, 699  # a price rise under 10%, so it still reads as one subscription
 
-# (card label, issuer, last four, statement day, lowest and highest bill in rupees, payee name)
+# (card label, issuer key, last four, statement day, lowest and highest bill in rupees,
+# payee name, bill email sender). Statements on the 12th and 27th, each bill paid 17 days
+# later: whatever day the demo is reset, at least one bill is out and not yet paid.
 CARDS = [
-    ("hdfc-millennia", "HDFC Bank", "4821", 12, 7_000, 20_000, "HDFC CARD"),
-    ("icici-amazon-pay", "ICICI Bank", "3307", 20, 2_500, 7_500, "ICICI CARD"),
-]
+    (
+        "hdfc-millennia", "hdfc", "4821", 12, 7_000, 20_000, "HDFC CARD",
+        "statements@hdfc-cards.example",
+    ),
+    (
+        "icici-amazon-pay", "icici", "3307", 27, 2_500, 7_500, "ICICI CARD",
+        "statements@icici-cards.example",
+    ),
+]  # fmt: skip
 DUPLICATE_RUPEES = 1_299
 
 
@@ -59,9 +67,10 @@ class DemoStatement:
 
 @dataclass(frozen=True)
 class DemoCard:
-    issuer: str
+    issuer: str  # a key of cardbills.reader.ISSUERS
     last4: str  # only ever the last four digits
     label: str
+    sender: str  # where the bill emails come from (an invented .example address)
 
 
 @dataclass(frozen=True)
@@ -263,7 +272,7 @@ class _Builder:
         self.add(self.end, narration, Direction.DEBIT, 89.82, Category.CHARGES)
 
     def card_bills(self) -> None:
-        for label, _, _, statement_day, low, high, payee in CARDS:
+        for label, _, _, statement_day, low, high, payee, _ in CARDS:
             for start in self.starts:
                 statement_date = start.replace(day=statement_day)
                 if statement_date > self.end:
@@ -324,7 +333,9 @@ def generate(end: date, seed: int = 42) -> DemoData:
     return DemoData(
         account=ACCOUNT,
         statements=builder.statements(),
-        cards=tuple(DemoCard(issuer, last4, label) for label, issuer, last4, *_ in CARDS),
+        cards=tuple(
+            DemoCard(issuer, last4, label, sender) for label, issuer, last4, *_, sender in CARDS
+        ),
         card_bills=tuple(builder.bills),
         settings=UserSettings(
             liquid_accounts=[ACCOUNT], nudge_categories=[Category.FOOD, Category.SHOPPING]

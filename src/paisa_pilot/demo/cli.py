@@ -1,11 +1,3 @@
-"""Demo commands: write Priya's statement PDFs, seed her into an empty database, or reset.
-
-python -m paisa_pilot.demo pdfs [--out DIR]   any mode; never touches the database
-python -m paisa_pilot.demo seed               demo mode only; database must be empty
-python -m paisa_pilot.demo reset              demo mode only; wipes everything first
-uv run reset-demo                             the same as reset
-"""
-
 import argparse
 import sys
 from datetime import date, timedelta

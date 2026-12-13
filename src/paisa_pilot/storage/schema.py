@@ -2,6 +2,7 @@
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Column,
     Date,
@@ -9,14 +10,18 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Integer,
+    LargeBinary,
     MetaData,
     String,
     Table,
     Text,
     UniqueConstraint,
+    false,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+
+from paisa_pilot.cardbills.errors import REASONS
 
 metadata = MetaData(
     naming_convention={
@@ -152,6 +157,69 @@ iou_repayments = Table(
     Column("amount_paise", BigInteger, nullable=False),
     CheckConstraint("amount_paise > 0", name="amount_positive"),
     UniqueConstraint("iou_id", "txn_id", name="uq_iou_repayments_iou_txn"),
+)
+
+cards = Table(
+    "cards",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column("label", String(40), nullable=False, unique=True),
+    # A key of cardbills.reader.ISSUERS; no check here, so a new bank needs no migration.
+    Column("issuer", String(16), nullable=False),
+    Column("last4", String(4), nullable=False),  # only ever the last four digits
+    Column("senders", ARRAY(Text), nullable=False),  # approved addresses, lower-case
+    Column("payee_match", String(30), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("last4 ~ '^[0-9]{4}$'", name="last4_digits"),
+    UniqueConstraint("issuer", "last4", name="uq_cards_issuer_last4"),
+)
+
+card_bills = Table(
+    "card_bills",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column("card_id", ForeignKey("cards.id", ondelete="CASCADE"), nullable=False),
+    Column("statement_date", Date, nullable=False),
+    Column("due_date", Date, nullable=False),
+    Column("total_due_paise", BigInteger, nullable=False),
+    Column("minimum_due_paise", BigInteger),
+    Column("received_on", Date, nullable=False),
+    Column("source_hash", String(64), nullable=False),  # SHA-256 of the email's message id
+    Column("parsed_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("total_due_paise >= 0", name="total_not_negative"),
+    CheckConstraint(
+        "minimum_due_paise IS NULL OR minimum_due_paise BETWEEN 0 AND total_due_paise",
+        name="minimum_range",
+    ),
+    UniqueConstraint("card_id", "due_date", name="uq_card_bills_card_due"),
+)
+
+unread_emails = Table(
+    "unread_emails",
+    metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column("sender", String(254), nullable=False),
+    Column("received_on", Date, nullable=False),
+    Column("reason", String(32), nullable=False),  # from a fixed list, never the email's words
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint(f"reason IN {REASONS}", name="reason"),
+)
+
+seen_emails = Table(
+    "seen_emails",
+    metadata,
+    Column("source_hash", String(64), primary_key=True),  # SHA-256 of the message id
+    Column("seen_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+)
+
+oauth_tokens = Table(
+    "oauth_tokens",
+    metadata,
+    Column("provider", String(16), primary_key=True),
+    Column("token_blob", LargeBinary, nullable=False),  # encrypted with PAISA_TOKEN_KEY
+    Column("connected_at", DateTime(timezone=True), nullable=False),
+    Column("last_synced_at", DateTime(timezone=True)),
+    Column("needs_reconnect", Boolean, nullable=False, server_default=false()),
 )
 
 budgets = Table(

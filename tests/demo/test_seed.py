@@ -134,3 +134,29 @@ def test_reset_clears_ious(conn):
     add_iou(conn, txn_id=unmarked, kind="lent", owed_paise=1_800_00, person="X", note=None)
     reset_demo(conn, DATA)
     assert len(list_ious(conn)) == 1
+
+
+def test_seed_reads_priya_bills(conn):
+    from paisa_pilot.storage.cards import list_bills, list_cards, list_unread
+
+    reset_demo(conn, DATA)
+
+    cards = list_cards(conn)
+    assert {(c.label, c.issuer, c.last4, c.payee_match) for c in cards} == {
+        ("hdfc-millennia", "hdfc", "4821", "HDFC"),
+        ("icici-amazon-pay", "icici", "3307", "ICICI"),
+    }
+    labels = {c.id: c.label for c in cards}
+    stored = {(labels[b.card_id], b.due_date, b.total_paise) for b in list_bills(conn)}
+    assert stored == {(b.card_label, b.due_date, b.total_due_paise) for b in DATA.card_bills}
+    assert [u.reason for u in list_unread(conn)] == ["no_bill_figures"]
+
+
+def test_reset_clears_cards_and_bills(conn):
+    from paisa_pilot.storage.cards import list_bills, list_cards
+
+    reset_demo(conn, DATA)
+    reset_demo(conn, DATA)  # a second reset starts again from nothing: no doubles
+
+    assert len(list_cards(conn)) == 2
+    assert len(list_bills(conn)) == len(DATA.card_bills)

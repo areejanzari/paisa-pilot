@@ -4,7 +4,7 @@ from collections.abc import Collection, Mapping
 
 from fastmcp import FastMCP
 
-from paisa_pilot.mcp import finance_server
+from paisa_pilot.mcp import cardbills_server, finance_server
 from paisa_pilot.mcp.middleware import (
     AllowlistMiddleware,
     AuditMiddleware,
@@ -16,6 +16,8 @@ ALLOWED_TOOLS = {
     "finance_list_accounts",
     "finance_get_transactions",
     "finance_totals_by_category",
+    "cardbills_list_bills",
+    "cardbills_list_unread",
 }
 
 
@@ -38,4 +40,6 @@ def build_gateway(servers: Mapping[str, FastMCP], allowed: Collection[str]) -> F
     return gateway
 
 
-gateway = build_gateway({"finance": finance_server.server}, ALLOWED_TOOLS)
+gateway = build_gateway(
+    {"finance": finance_server.server, "cardbills": cardbills_server.server}, ALLOWED_TOOLS
+)

@@ -1,0 +1,28 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@icici-cards.example;
+       dmarc=pass (p=REJECT) header.from=icici-cards.example
+From: "ICICI Bank Credit Card" <statements@icici-cards.example>
+To: customer@mail.example
+Subject: ICICI Bank Credit Card Statement
+Date: Tue, 24 Nov 2026 08:30:00 +0530
+Message-ID: <golden-icici@icici-cards.example>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset="utf-8"
+
+Dear Customer,
+
+Card Number 4XXXXXXXXXXX3307
+Statement Date : November 24, 2026
+Total Amount Due : INR 12,000
+Minimum Amount Due : INR 600
+Due Date : December 14, 2026
+
+--b1
+Content-Type: text/html; charset="utf-8"
+
+<html><body><p>Card Number 4XXXXXXXXXXX3307</p><p>Total Amount Due : INR 99,999</p></body></html>
+
+--b1--

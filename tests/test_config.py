@@ -23,3 +23,15 @@ def test_unknown_mode_is_refused(monkeypatch):
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, **REQUIRED)
+
+
+def test_card_bill_settings_are_optional(monkeypatch):
+    monkeypatch.delenv("PAISA_TOKEN_KEY", raising=False)
+    monkeypatch.delenv("GMAIL_CLIENT_FILE", raising=False)
+    settings = Settings(_env_file=None, **REQUIRED)
+    assert (settings.paisa_token_key, settings.gmail_client_file) == (None, None)
+
+
+def test_gmail_client_file_is_a_path(monkeypatch):
+    monkeypatch.setenv("GMAIL_CLIENT_FILE", "C:/secrets/client.json")
+    assert Settings(_env_file=None, **REQUIRED).gmail_client_file.name == "client.json"
