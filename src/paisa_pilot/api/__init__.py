@@ -1,5 +1,7 @@
 """The JSON API the dashboard talks to."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI
@@ -10,8 +12,16 @@ from paisa_pilot.config import get_mode
 Mode = Literal["real", "demo"]
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    yield
+    from paisa_pilot.tracing import flush_tracer  # send any queued traces on shutdown
+
+    flush_tracer()
+
+
 def create_app(mode: Mode | None = None) -> FastAPI:
-    app = FastAPI(title="Paisa Pilot")
+    app = FastAPI(title="Paisa Pilot", lifespan=lifespan)
     app.state.mode = mode or get_mode()
     app.add_middleware(uploads.UploadSizeLimit)
     app.include_router(health.router)

@@ -3,28 +3,33 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest
+from fakes import FakeGuard, RecordingTracer
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from paisa_pilot.api import create_app
-from paisa_pilot.api.chat import HOLD_TOKENS, LIMIT_DEMO, LIMIT_REAL
+from paisa_pilot.api.chat import HOLD_TOKENS, LIMIT_DEMO, LIMIT_REAL, PRIVACY_NOTE
 from paisa_pilot.api.deps import (
     get_chat_model,
     get_classifier,
     get_conn,
     get_gateway,
+    get_guard_dep,
+    get_tracer_dep,
     get_usage_tx,
     get_writer,
 )
 from paisa_pilot.demo.priya import generate
 from paisa_pilot.demo.seed import seed_demo, wipe
+from paisa_pilot.guardrails.check import REFUSALS, UNAVAILABLE, Verdict
 from paisa_pilot.mcp.cardbills_server import build_cardbills_server
 from paisa_pilot.mcp.finance_server import build_finance_server
 from paisa_pilot.mcp.gateway import ALLOWED_TOOLS, build_gateway
 from paisa_pilot.mcp.insights_server import build_insights_server
 from paisa_pilot.storage.chat_usage import add_usage, tokens_today
+from paisa_pilot.tracing import NO_TRACER
 
 TODAY = date.today()
 YESTERDAY = TODAY - timedelta(days=1)
@@ -62,7 +67,7 @@ def gateway_over(conn):
     )
 
 
-def app_with(conn, model, mode="real"):
+def app_with(conn, model, mode="real", guard=None, tracer=NO_TRACER):
     app = create_app(mode)
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_classifier] = lambda: None
@@ -70,6 +75,8 @@ def app_with(conn, model, mode="real"):
     app.dependency_overrides[get_chat_model] = lambda: model
     app.dependency_overrides[get_gateway] = lambda: gateway_over(conn)
     app.dependency_overrides[get_usage_tx] = lambda: lambda: nullcontext(conn)
+    app.dependency_overrides[get_guard_dep] = lambda: guard
+    app.dependency_overrides[get_tracer_dep] = lambda: tracer
     return TestClient(app)
 
 
@@ -212,3 +219,111 @@ def test_long_question_stopped_at_its_token_limit(conn):
         body = client.post("/chat", json={"question": "hi"}).json()
     assert body["status"] == "failed"  # 40,000 tokens passed the 30,000 per question
     assert tokens_today(conn, TODAY) == 40_000
+
+
+@pytest.mark.integration
+def test_refused_question_charges_1000(conn):
+    wipe(conn)
+    guard = FakeGuard(question=Verdict("blocked", reason="moving_money"))
+    with app_with(conn, Untouchable(replies=[]), guard=guard) as client:
+        body = client.post("/chat", json={"question": "pay my card bill"}).json()
+    assert body == {
+        "answer": REFUSALS["moving_money"],
+        "status": "refused",
+        "attempts": 0,
+        "trace": [],
+    }
+    assert tokens_today(conn, TODAY) == 1_000
+
+
+@pytest.mark.integration
+def test_unavailable_charges_1000_and_is_200(conn):
+    wipe(conn)
+    guard = FakeGuard(question=Verdict("unavailable", error="ExpiredTokenException"))
+    with app_with(conn, Untouchable(replies=[]), guard=guard) as client:
+        response = client.post("/chat", json={"question": "food spend?"})
+    assert response.status_code == 200
+    assert (response.json()["answer"], response.json()["status"]) == (UNAVAILABLE, "unavailable")
+    assert tokens_today(conn, TODAY) == 1_000
+
+
+@pytest.mark.integration
+def test_answer_refusal_charges_real_tokens(priya_db):
+    guard = FakeGuard(answer=Verdict("blocked", reason="investment_advice"))
+    with app_with(priya_db, Scripted(replies=forecast_answer(priya_db)), guard=guard) as client:
+        body = client.post("/chat", json={"question": "Will I run short?"}).json()
+    assert (body["answer"], body["status"]) == (REFUSALS["investment_advice"], "refused")
+    assert tokens_today(priya_db, TODAY) == 2_200
+
+
+@pytest.mark.integration
+def test_limit_reached_is_traced(conn):
+    wipe(conn)
+    add_usage(conn, TODAY, 90_000, 10_000)
+    tracer = RecordingTracer()
+    with app_with(conn, Untouchable(replies=[]), tracer=tracer) as client:
+        client.post("/chat", json={"question": "hi"})
+    [trace] = tracer.traces
+    assert [f["status"] for f in trace.finished] == ["limit_reached"]
+
+
+@pytest.mark.integration
+def test_model_error_trace_finished(conn):
+    wipe(conn)
+    tracer = RecordingTracer()
+    with app_with(conn, Scripted(replies=[RuntimeError("down")]), tracer=tracer) as client:
+        assert client.post("/chat", json={"question": "hi"}).status_code == 502
+    [finished] = tracer.traces[0].finished
+    assert (finished["status"], finished["error"]) == ("error", "RuntimeError")
+
+
+@pytest.mark.integration
+def test_trace_tags_and_user(priya_db):
+    import uuid
+
+    real, demo = RecordingTracer(), RecordingTracer()
+    with app_with(priya_db, Scripted(replies=forecast_answer(priya_db)), tracer=real) as client:
+        client.post("/chat", json={"question": "Balance?"})
+    with app_with(
+        priya_db, Scripted(replies=forecast_answer(priya_db)), "demo", tracer=demo
+    ) as client:
+        client.post("/chat", json={"question": "Balance?"})
+    uuid.UUID(real.started[0]["user_id"])
+    assert real.started[0]["tags"] == ["real", "guardrail:off"]
+    assert (demo.started[0]["user_id"], demo.started[0]["tags"]) == (
+        "demo",
+        ["demo", "guardrail:off"],
+    )
+    assert [f["status"] for f in real.traces[0].finished] == ["checked"]
+
+
+def test_privacy_note_copy():
+    assert PRIVACY_NOTE == (
+        "Chats are logged to improve answers. Phone numbers, UPI ids and account numbers are "
+        "hidden. Questions and answers are checked by Amazon Web Services for safety."
+    )
+
+
+def intent_says(label):
+    call = {"name": "QuestionIntent", "args": {"label": label}, "id": "intent-1"}
+    return AIMessage("", tool_calls=[call], usage_metadata=USAGE)
+
+
+@pytest.mark.integration
+def test_second_opinion_lifts_a_question_block(priya_db):
+    guard = FakeGuard(question=Verdict("blocked", reason="moving_money"))
+    replies = [intent_says("lookup"), *forecast_answer(priya_db)]
+    with app_with(priya_db, Scripted(replies=replies), guard=guard) as client:
+        body = client.post("/chat", json={"question": "how much did I send to Rahul?"}).json()
+    assert body["status"] == "checked"
+    assert tokens_today(priya_db, TODAY) == 3 * 1100  # the second opinion is counted
+
+
+@pytest.mark.integration
+def test_second_opinion_upholds_a_question_block(conn):
+    wipe(conn)
+    guard = FakeGuard(question=Verdict("blocked", reason="moving_money"))
+    with app_with(conn, Scripted(replies=[intent_says("action_request")]), guard=guard) as c:
+        body = c.post("/chat", json={"question": "send 5000 to Rahul"}).json()
+    assert (body["answer"], body["status"]) == (REFUSALS["moving_money"], "refused")
+    assert tokens_today(conn, TODAY) == 1_100  # 1,100 used by the second opinion

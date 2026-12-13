@@ -29,3 +29,21 @@ def test_masking_reaches_inside_nested_results():
     assert mask_value(result) == {
         "rows": [{"narration": "UPI/ra***@okaxis", "amount_rupees": "500.00", "n": 3}]
     }
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("did I pay 98765 43210?", "did I pay XXXXX X3210?"),
+        ("call +91-98765-43210", "call +91-XXXXX-X3210"),
+        ("card 4111 1111 1111 1111", "card XXXX XXXX XXXX 1111"),
+        ("card 4111-1111-1111-1111", "card XXXX-XXXX-XXXX-1111"),
+    ],
+)
+def test_spaced_phone_and_card_numbers_are_masked(text, expected):
+    assert mask_text(text) == expected
+
+
+@pytest.mark.parametrize("text", ["₹1,250 and ₹3,400", "12 Dec 2026", "18000 5000"])
+def test_spaced_amounts_are_left_alone(text):
+    assert mask_text(text) == text

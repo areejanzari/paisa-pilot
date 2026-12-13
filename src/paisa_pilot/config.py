@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,14 +19,22 @@ class Settings(ModeSettings):
     postgres_port: int = 5432
     openai_api_key: SecretStr | None = None
     openai_model: str | None = None
-    # Card bills from Gmail (real setup only). The key encrypts the stored Gmail grant; the
-    # file is the OAuth client downloaded from Google Cloud, kept outside the repo.
     paisa_token_key: SecretStr | None = None
     gmail_client_file: Path | None = None
-    # Daily cap on chat model spending, estimated from token counts at these prices. The
-    # defaults are on the high side for small models, so the estimate errs safe.
-    chat_daily_tokens: int = 100_000  # tokens sent + received, all chat questions in a day
-    chat_question_max_tokens: int = 30_000  # one question is stopped past this
+    chat_daily_tokens: int = 100_000
+    chat_question_max_tokens: int = 30_000
+    aws_region: str = "ap-south-1"
+    aws_bearer_token_bedrock: SecretStr | None = None
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: SecretStr | None = None
+    bedrock_guardrail_id: str | None = None
+    bedrock_guardrail_version: str | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str = Field(
+        default="https://cloud.langfuse.com",
+        validation_alias=AliasChoices("langfuse_base_url", "langfuse_host"),
+    )
 
 
 @lru_cache

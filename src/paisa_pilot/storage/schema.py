@@ -239,3 +239,14 @@ chat_usage = Table(
     Column("output_tokens", BigInteger, nullable=False, server_default="0"),
     Column("held_tokens", BigInteger, nullable=False, server_default="0"),  # questions running
 )
+
+# One row: an anonymous id for this install, used as the user id in traces.
+install = Table(
+    "install",
+    metadata,
+    Column("id", String(36), primary_key=True),
+    Column("singleton", Boolean, nullable=False, server_default="true"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    CheckConstraint("singleton", name="one_row"),
+    UniqueConstraint("singleton"),
+)
