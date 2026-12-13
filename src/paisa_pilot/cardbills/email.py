@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 
 from paisa_pilot.cardbills.errors import Unreadable
 
-IST = timezone(timedelta(hours=5, minutes=30))  
+IST = timezone(timedelta(hours=5, minutes=30))
 MAX_EMAIL_BYTES = 25 * 1024 * 1024  # Gmail's own limit
 GMAIL = "mx.google.com"
 
