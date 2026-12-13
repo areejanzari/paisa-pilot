@@ -5,7 +5,6 @@ or single transactions. Any number in its reply that is not in those figures get
 rewrite with a correction; if it still fails, the paragraph is dropped.
 """
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -17,18 +16,11 @@ from paisa_pilot.categoriser import Category
 from paisa_pilot.config import get_settings
 from paisa_pilot.insights.summary import MonthlySummary
 from paisa_pilot.llm_classifier import MissingSettings
+from paisa_pilot.numbercheck import AMOUNT_WORDS, numbers_in
 
 # (facts, correction note or None) -> paragraph
 Writer = Callable[[str, str | None], str]
 
-NUMBER = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?")
-# Amounts written in words or shorthand ('twelve thousand', 'one lakh', '3k') can't be
-# checked against the figures, so a paragraph using them fails the check.
-AMOUNT_WORDS = re.compile(
-    r"\b(hundreds?|thousands?|lakhs?|lacs?|crores?|millions?|billions?)\b"
-    r"|(?<![\w.])\d[\d,.]*\s?(k|l|cr|lac|lakh|mn|bn)\b",
-    re.IGNORECASE,
-)
 MODEL_TIMEOUT_SECONDS = 30
 
 INSTRUCTIONS = """You write a short summary of one month of a person's spending.
@@ -91,11 +83,6 @@ def facts_text(s: MonthlySummary) -> str:
         f"{leaks.transactions} payments, ₹{whole_rupees(leaks.total_paise)}"
     )
     return "\n".join(lines)
-
-
-def numbers_in(text: str) -> set[Decimal]:
-    """Every number in the text: '₹1,20,000' -> 120000, '38.5%' -> 38.5."""
-    return {Decimal(match.replace(",", "")) for match in NUMBER.findall(text)}
 
 
 def unchecked_numbers(paragraph: str, facts: str) -> set[Decimal]:

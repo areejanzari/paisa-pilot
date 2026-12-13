@@ -11,11 +11,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import Connection, select
 
 from paisa_pilot.api.deps import ConnDep
-from paisa_pilot.api.insights import as_json
 from paisa_pilot.api.preferences import paise_from_rupees
 from paisa_pilot.insights.data import Txn
 from paisa_pilot.insights.ious import IouStatus, counterparty, unused_paise
 from paisa_pilot.insights.reports import iou_candidates, ious_now, load_ious
+from paisa_pilot.jsonable import as_json
 from paisa_pilot.mcp.finance_server import rupees
 from paisa_pilot.storage import ious as store
 from paisa_pilot.storage.loans import dismiss

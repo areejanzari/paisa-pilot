@@ -35,3 +35,11 @@ def test_card_bill_settings_are_optional(monkeypatch):
 def test_gmail_client_file_is_a_path(monkeypatch):
     monkeypatch.setenv("GMAIL_CLIENT_FILE", "C:/secrets/client.json")
     assert Settings(_env_file=None, **REQUIRED).gmail_client_file.name == "client.json"
+
+
+def test_chat_token_limits_default(monkeypatch):
+    for name in ("CHAT_DAILY_TOKENS", "CHAT_QUESTION_MAX_TOKENS"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(_env_file=None, **REQUIRED)
+    assert settings.chat_daily_tokens == 100_000
+    assert settings.chat_question_max_tokens == 30_000

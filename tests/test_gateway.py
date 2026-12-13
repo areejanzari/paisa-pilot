@@ -126,3 +126,24 @@ async def test_cardbills_read_tools_only():
         names = {t.name for t in await client.list_tools()}
     assert {"cardbills_list_bills", "cardbills_list_unread"} <= names
     assert not any("sync" in name or "connect" in name for name in names)
+
+
+INSIGHTS_TOOLS = {
+    "insights_spending_this_month",
+    "insights_monthly_summary",
+    "insights_subscriptions",
+    "insights_odd_charges",
+    "insights_loans",
+    "insights_emergency_cover",
+    "insights_forecast",
+    "insights_who_owes_me",
+    "insights_missing_statements",
+}
+
+
+async def test_insights_tools_allowed():
+    assert INSIGHTS_TOOLS <= ALLOWED_TOOLS
+    assert len(ALLOWED_TOOLS) == 14
+    async with Client(real_gateway) as client:
+        names = {t.name for t in await client.list_tools()}
+    assert INSIGHTS_TOOLS <= names

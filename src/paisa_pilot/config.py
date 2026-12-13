@@ -23,6 +23,10 @@ class Settings(ModeSettings):
     # file is the OAuth client downloaded from Google Cloud, kept outside the repo.
     paisa_token_key: SecretStr | None = None
     gmail_client_file: Path | None = None
+    # Daily cap on chat model spending, estimated from token counts at these prices. The
+    # defaults are on the high side for small models, so the estimate errs safe.
+    chat_daily_tokens: int = 100_000  # tokens sent + received, all chat questions in a day
+    chat_question_max_tokens: int = 30_000  # one question is stopped past this
 
 
 @lru_cache

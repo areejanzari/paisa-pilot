@@ -9,11 +9,11 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 
 from paisa_pilot.api.deps import ConnDep, MailboxDep
-from paisa_pilot.api.insights import as_json
 from paisa_pilot.cardbills.reader import ISSUERS
 from paisa_pilot.cardbills.sync import sync_now
 from paisa_pilot.importer import account_label
 from paisa_pilot.insights.reports import bills_now
+from paisa_pilot.jsonable import as_json
 from paisa_pilot.storage.cards import add_card, delete_card, delete_unread, list_cards
 from paisa_pilot.storage.tokens import token_status
 

@@ -3,9 +3,7 @@
 The only write here is dismissing an odd-charge alert."""
 
 import re
-from dataclasses import fields, is_dataclass
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Response, status
@@ -21,39 +19,12 @@ from paisa_pilot.insights.reports import (
     spending_now,
     summary_of,
 )
-from paisa_pilot.mcp.finance_server import rupees
+from paisa_pilot.jsonable import as_json
 from paisa_pilot.storage.loans import dismiss
 
 router = APIRouter(prefix="/insights")
 
 MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
-
-
-def as_json(value: Any) -> Any:
-    """Dataclasses to dicts. 'x_paise' becomes 'x_rupees' as exact rupee text, and
-    'x_bps' becomes 'x_pct' as percent text (1050 -> '10.5')."""
-    if is_dataclass(value) and not isinstance(value, type):
-        result = {}
-        for field in fields(value):
-            item = getattr(value, field.name)
-            if field.name.endswith("_paise"):
-                result[field.name.removesuffix("_paise") + "_rupees"] = rupees(item)
-            elif field.name.endswith("_bps"):
-                result[field.name.removesuffix("_bps") + "_pct"] = percent(item)
-            else:
-                result[field.name] = as_json(item)
-        return result
-    if isinstance(value, list | tuple):
-        return [as_json(item) for item in value]
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, Decimal):
-        return str(value)
-    return value
-
-
-def percent(bps: int | None) -> str | None:
-    return None if bps is None else f"{(Decimal(bps) / 100).normalize():f}"
 
 
 def parse_month(text: str) -> date:

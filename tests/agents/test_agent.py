@@ -145,3 +145,8 @@ async def test_a_tool_error_goes_back_to_the_model_instead_of_crashing(conn):
     tool_result = next(m for m in model.seen[1] if isinstance(m, ToolMessage))
     assert "start must be on or before end" in tool_result.content
     assert answer.text == "Those dates were the wrong way round."
+
+
+def test_instructions_refuse_and_prefer_insights():
+    for phrase in ("insights_", "₹", "lakh", "count", "calculator", "move or pay money"):
+        assert phrase in INSTRUCTIONS, phrase

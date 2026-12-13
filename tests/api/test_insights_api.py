@@ -6,12 +6,12 @@ from fastapi.testclient import TestClient
 
 from paisa_pilot.api import create_app
 from paisa_pilot.api.deps import get_classifier, get_conn, get_writer
-from paisa_pilot.api.insights import as_json
 from paisa_pilot.demo.priya import generate
 from paisa_pilot.demo.seed import seed_demo, wipe
 from paisa_pilot.insights.coverage import Gap
 from paisa_pilot.insights.paragraph import numbers_in
 from paisa_pilot.insights.summary import SmallLeaks
+from paisa_pilot.jsonable import as_json
 
 YESTERDAY = date.today() - timedelta(days=1)
 LAST_MONTH = (YESTERDAY.replace(day=1) - timedelta(days=1)).replace(day=1)

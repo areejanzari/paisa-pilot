@@ -13,10 +13,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 
 from paisa_pilot.api.deps import ConnDep
-from paisa_pilot.api.insights import as_json
 from paisa_pilot.api.preferences import paise_from_rupees
 from paisa_pilot.insights.loans import loan_status, payoff, prepay_comparison
 from paisa_pilot.insights.reports import loans_now
+from paisa_pilot.jsonable import as_json
 from paisa_pilot.storage import loans as store
 from paisa_pilot.storage.schema import LOAN_KINDS
 
