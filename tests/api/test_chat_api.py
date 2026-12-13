@@ -102,8 +102,8 @@ def no_paise(value) -> bool:
     return True
 
 
-def test_not_set_up_is_503(client):
-    response = client.post("/chat", json={"question": "hi"})
+def test_not_set_up_is_503(unit_client):
+    response = unit_client.post("/chat", json={"question": "hi"})
     assert response.status_code == 503
     assert "OPENAI_API_KEY" in response.json()["detail"]
 
