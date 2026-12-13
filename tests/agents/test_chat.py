@@ -201,6 +201,7 @@ def test_command_line_prints_answer_status_and_trace(monkeypatch, capsys):
     from paisa_pilot import agent
     from paisa_pilot import chat as chat_module
     from paisa_pilot.chat import ChatReply, TraceItem
+    from paisa_pilot.memory import NO_MEMORY
     from paisa_pilot.tracing import NO_TRACE, NO_TRACER
 
     monkeypatch.setattr(
@@ -213,11 +214,16 @@ def test_command_line_prints_answer_status_and_trace(monkeypatch, capsys):
     monkeypatch.setattr(agent, "ChatOpenAI", lambda **kwargs: object())
     monkeypatch.setattr(agent, "get_guard", lambda: None)
     monkeypatch.setattr(agent, "get_tracer", lambda: NO_TRACER)
+    monkeypatch.setattr(agent, "_memory_before", lambda cont, now: ("me", None, NO_MEMORY))
+    monkeypatch.setattr(agent, "_memory_after", lambda *args: "cid")
 
-    async def fake_chat(question, model, gateway, today, token_limit, *, guard, trace, intent):
+    async def fake_chat(
+        question, model, gateway, today, token_limit, *, guard, trace, intent, memory
+    ):
         assert token_limit == 30_000  # one question is limited on the command line too
         assert (guard, trace) == (None, NO_TRACE)  # no tracer: no install id is looked up
         assert intent is None  # no guardrail, so no second opinion
+        assert memory is NO_MEMORY
         trace = (TraceItem("insights_forecast", {}, '{"x": 1}'),)
         return ChatReply("You have ₹1.", "checked", 1, trace, 0, 0)
 
@@ -228,3 +234,88 @@ def test_command_line_prints_answer_status_and_trace(monkeypatch, capsys):
     assert "[tool] insights_forecast {}" in out
     assert "You have ₹1." in out
     assert "[checked]" in out
+
+
+def _cli_setup(monkeypatch, conn, reply):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from paisa_pilot import agent
+    from paisa_pilot import chat as chat_module
+    from paisa_pilot.tracing import NO_TRACER
+
+    monkeypatch.setattr(
+        agent,
+        "get_settings",
+        lambda: SimpleNamespace(
+            openai_api_key="k", openai_model="m", chat_question_max_tokens=30_000
+        ),
+    )
+    monkeypatch.setattr(agent, "ChatOpenAI", lambda **kwargs: object())
+    monkeypatch.setattr(agent, "get_guard", lambda: None)
+    monkeypatch.setattr(agent, "get_tracer", lambda: NO_TRACER)
+    monkeypatch.setattr(agent, "_db", lambda: nullcontext(conn))
+    seen = {}
+
+    async def fake_chat(question, model, gateway, today, token_limit, **kwargs):
+        seen["memory"] = kwargs["memory"]
+        return reply
+
+    monkeypatch.setattr(chat_module, "chat", fake_chat)
+    return agent, seen
+
+
+@pytest.mark.integration
+def test_continue_passes_latest_conversation(monkeypatch, conn, capsys):
+    from datetime import UTC, datetime
+
+    from paisa_pilot.chat import ChatReply
+    from paisa_pilot.demo.seed import wipe
+    from paisa_pilot.storage.conversations import Turn, load_turns, save_turn
+    from paisa_pilot.storage.install import install_id
+
+    wipe(conn)
+    me = install_id(conn)
+    cid = save_turn(conn, me, None, Turn("q1", "a1", "checked"), datetime.now(UTC))
+    agent, seen = _cli_setup(monkeypatch, conn, ChatReply("Fine.", "checked", 1, (), 0, 0))
+    assert agent.main(["and now?", "--continue"]) == 0
+    assert [t.question for t in seen["memory"].turns] == ["q1"]
+    _, turns = load_turns(conn, me, cid, datetime.now(UTC))
+    assert [t.question for t in turns] == ["q1", "and now?"]
+    assert agent.main(["fresh start"]) == 0
+    assert seen["memory"].turns == ()
+
+
+@pytest.mark.integration
+def test_suggestion_printed_with_command(monkeypatch, conn, capsys):
+    from paisa_pilot.chat import ChatReply
+    from paisa_pilot.demo.seed import wipe
+    from paisa_pilot.memory import Suggestion
+
+    wipe(conn)
+    reply = ChatReply("Noted.", "checked", 1, (), 0, 0, Suggestion("Asha is my wife", "Asha"))
+    agent, _ = _cli_setup(monkeypatch, conn, reply)
+    saved = []
+    monkeypatch.setattr(agent, "_ask", lambda prompt: "y")
+    monkeypatch.setattr(agent, "_save_suggestion", lambda s: saved.append(s) or 0)
+    assert agent.main(["Asha is my wife"]) == 0
+    out = capsys.readouterr().out
+    assert "Remember this? Asha is my wife (about: Asha)" in out
+    # Review fix 3: no ready-to-paste shell line built from model text.
+    assert "uv run memory add" not in out
+    assert saved == [Suggestion("Asha is my wife", "Asha")]
+
+
+@pytest.mark.integration
+def test_suggestion_not_saved_without_yes(monkeypatch, conn, capsys):
+    from paisa_pilot.chat import ChatReply
+    from paisa_pilot.demo.seed import wipe
+    from paisa_pilot.memory import Suggestion
+
+    wipe(conn)
+    reply = ChatReply("Noted.", "checked", 1, (), 0, 0, Suggestion("Asha is my wife", "Asha"))
+    agent, _ = _cli_setup(monkeypatch, conn, reply)
+    monkeypatch.setattr(agent, "_ask", lambda prompt: "")
+    monkeypatch.setattr(agent, "_save_suggestion", lambda s: pytest.fail("saved without yes"))
+    assert agent.main(["Asha is my wife"]) == 0
+    assert "Not saved." in capsys.readouterr().out

@@ -146,7 +146,14 @@ def test_cap_blocks_without_calling_model(conn):
     for mode, message in (("real", LIMIT_REAL), ("demo", LIMIT_DEMO)):
         with app_with(conn, Untouchable(replies=[]), mode) as client:
             body = client.post("/chat", json={"question": "hi"}).json()
-        assert body == {"answer": message, "status": "limit_reached", "attempts": 0, "trace": []}
+        assert body == {
+            "answer": message,
+            "status": "limit_reached",
+            "attempts": 0,
+            "trace": [],
+            "conversation_id": None,  # nothing saved past the limit
+            "memory_suggestion": None,
+        }
 
 
 @pytest.mark.integration
@@ -227,11 +234,14 @@ def test_refused_question_charges_1000(conn):
     guard = FakeGuard(question=Verdict("blocked", reason="moving_money"))
     with app_with(conn, Untouchable(replies=[]), guard=guard) as client:
         body = client.post("/chat", json={"question": "pay my card bill"}).json()
+    cid = body.pop("conversation_id")  # a refused turn is kept, so "him" can refer back
+    assert len(cid) == 36
     assert body == {
         "answer": REFUSALS["moving_money"],
         "status": "refused",
         "attempts": 0,
         "trace": [],
+        "memory_suggestion": None,
     }
     assert tokens_today(conn, TODAY) == 1_000
 
@@ -327,3 +337,125 @@ def test_second_opinion_upholds_a_question_block(conn):
         body = c.post("/chat", json={"question": "send 5000 to Rahul"}).json()
     assert (body["answer"], body["status"]) == (REFUSALS["moving_money"], "refused")
     assert tokens_today(conn, TODAY) == 1_100  # 1,100 used by the second opinion
+
+
+# Memory (Module 10)
+
+
+class Seeing(Scripted):
+    """Scripted, and records the messages of each call."""
+
+    seen: list[Any] = []
+
+    def _generate(self, messages: list[Any], stop: Any = None, run_manager: Any = None, **kw):
+        self.seen.append(messages)
+        return super()._generate(messages, stop, run_manager, **kw)
+
+
+def plain(text):
+    return AIMessage(text, usage_metadata=USAGE)
+
+
+def remember_call(fact, subject):
+    call = {"name": "remember", "args": {"fact": fact, "subject": subject}, "id": "r-1"}
+    return AIMessage("", tool_calls=[call], usage_metadata=USAGE)
+
+
+@pytest.mark.integration
+def test_chat_returns_conversation_id_and_continues(conn):
+    wipe(conn)
+    model = Seeing(replies=[plain("Hello."), plain("You said hi.")], seen=[])
+    with app_with(conn, model) as client:
+        first = client.post("/chat", json={"question": "hi"}).json()
+        cid = first["conversation_id"]
+        second = client.post("/chat", json={"question": "what did I say?", "conversation_id": cid})
+    assert len(cid) == 36 and second.json()["conversation_id"] == cid
+    contents = [m.content for m in model.seen[1][1:]]
+    assert contents == ["hi", "Hello.", "what did I say?"]
+
+
+@pytest.mark.integration
+def test_expired_conversation_starts_new(conn):
+    wipe(conn)
+    with app_with(conn, Scripted(replies=[plain("Hello.")])) as client:
+        response = client.post("/chat", json={"question": "hi", "conversation_id": "gone"})
+    assert response.status_code == 200
+    assert response.json()["conversation_id"] not in (None, "gone")
+
+
+@pytest.mark.integration
+def test_conversation_id_length_checked(conn):
+    with app_with(conn, Scripted(replies=[])) as client:
+        response = client.post("/chat", json={"question": "hi", "conversation_id": "x" * 37})
+    assert response.status_code == 422
+
+
+@pytest.mark.integration
+def test_limit_reached_saves_no_turn(conn):
+    from sqlalchemy import func, select
+
+    from paisa_pilot.storage.schema import conversation_turns
+
+    wipe(conn)
+    add_usage(conn, TODAY, 90_000, 10_000)
+    with app_with(conn, Scripted(replies=[])) as client:
+        body = client.post("/chat", json={"question": "hi", "conversation_id": "abc"}).json()
+    assert (body["status"], body["conversation_id"]) == ("limit_reached", "abc")
+    assert conn.scalar(select(func.count()).select_from(conversation_turns)) == 0
+
+
+@pytest.mark.integration
+def test_model_error_keeps_conversation(conn):
+    from paisa_pilot.storage.conversations import load_turns
+
+    wipe(conn)
+    model = Scripted(replies=[plain("Hello."), RuntimeError("model down")])
+    with app_with(conn, model) as client:
+        cid = client.post("/chat", json={"question": "hi"}).json()["conversation_id"]
+        failed = client.post("/chat", json={"question": "again", "conversation_id": cid})
+    assert failed.status_code == 502
+    from datetime import UTC, datetime
+
+    from paisa_pilot.storage.install import install_id
+
+    _, turns = load_turns(conn, install_id(conn), cid, datetime.now(UTC))
+    assert [t.question for t in turns] == ["hi"]
+
+
+@pytest.mark.integration
+def test_suggestion_in_response_but_not_saved(conn):
+    from sqlalchemy import func, select
+
+    from paisa_pilot.storage.schema import memory_facts
+
+    wipe(conn)
+    model = Scripted(replies=[remember_call("Rahul is my brother", "Rahul"), plain("Noted.")])
+    with app_with(conn, model) as client:
+        body = client.post("/chat", json={"question": "Rahul is my brother"}).json()
+    assert body["memory_suggestion"] == {
+        "text": "Rahul is my brother",
+        "subject": "Rahul",
+        "replaces": None,
+    }
+    assert conn.scalar(select(func.count()).select_from(memory_facts)) == 0
+
+
+@pytest.mark.integration
+def test_used_fact_marked_and_turn_masked(conn):
+    from datetime import UTC, datetime
+
+    from sqlalchemy import select
+
+    from paisa_pilot.storage.facts import load_facts, save_fact
+    from paisa_pilot.storage.install import install_id
+    from paisa_pilot.storage.schema import conversation_turns
+
+    wipe(conn)
+    me = install_id(conn)
+    save_fact(conn, me, "Rahul is my brother", "Rahul", datetime.now(UTC))
+    with app_with(conn, Scripted(replies=[plain("Nothing to Rahul.")])) as client:
+        client.post("/chat", json={"question": "did I pay rahul at 9876543210?"})
+    [fact], _ = load_facts(conn, me, datetime.now(UTC))
+    assert fact.uses == 1
+    stored = conn.scalar(select(conversation_turns.c.question))
+    assert "9876543210" not in stored and "XXXXXX3210" in stored

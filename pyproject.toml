@@ -29,6 +29,7 @@ dependencies = [
 [project.scripts]
 paisa-pilot = "paisa_pilot:main"
 reset-demo = "paisa_pilot.demo.cli:reset_main"
+memory = "paisa_pilot.memory_cli:main"
 gmail-connect = "paisa_pilot.cardbills.cli:connect_main"
 sync-bills = "paisa_pilot.cardbills.cli:sync_main"
 setup-guardrail = "paisa_pilot.guardrails.cli:setup_main"

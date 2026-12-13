@@ -1,5 +1,5 @@
 import json
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -15,7 +15,16 @@ from paisa_pilot.guardrails.check import REFUSALS, UNAVAILABLE, Guard
 from paisa_pilot.guardrails.intent import IntentChecker
 from paisa_pilot.guardrails.screen import Screened, screen
 from paisa_pilot.mcp.masking import mask_text
-from paisa_pilot.numbercheck import UNVERIFIED, answer_problem, calculator_numbers
+from paisa_pilot.memory import (
+    NO_MEMORY,
+    MemoryContext,
+    Suggestion,
+    earlier_messages,
+    earlier_sources,
+    memory_note,
+    remember_tool,
+)
+from paisa_pilot.numbercheck import UNVERIFIED, answer_problem, calculator_numbers, quoted_dates
 from paisa_pilot.tracing import NO_TRACE, QuestionTrace
 
 FAILED = "I couldn't answer that. Try asking it more simply."
@@ -37,6 +46,8 @@ class ChatReply:
     trace: tuple[TraceItem, ...]
     input_tokens: int
     output_tokens: int
+    suggestion: Suggestion | None = None  # a fact to offer remembering, on checked answers
+    quoted_dates: tuple[date, ...] = field(default=())  # source dates a checked answer quoted
 
 
 class CalculatorArgs(BaseModel):
@@ -111,12 +122,19 @@ async def chat(
     guard: Guard | None = None,
     trace: QuestionTrace = NO_TRACE,
     intent: IntentChecker | None = None,
+    memory: MemoryContext = NO_MEMORY,
 ) -> ChatReply:
     """Answer one question. `token_limit` covers both tries together; past it, the
     question stops with FAILED (its tokens still counted). With a guard, a blocked question
     never reaches the model. A topic block can be lifted by `intent`, a second opinion
-    on what the text really asks or claims; its tokens are added to the reply's."""
+    on what the text really asks or claims; its tokens are added to the reply's.
+    `memory` gives the earlier turns and remembered facts; a checked reply may carry one
+    suggested fact, which is saved only if the user agrees."""
     question = mask_text(question)  # the model, the guard and the trace see it masked
+    trace.event(
+        "memory",
+        {"facts": len(memory.facts), "turns": len(memory.turns), "faded": memory.faded},
+    )
     asked = Screened("allowed")
     if guard is not None:
         asked = await screen(question, "question", guard, intent, trace)
@@ -125,15 +143,19 @@ async def chat(
             return ChatReply(REFUSALS[asked.reason], "refused", 0, (), *used)
         if asked.outcome == "unavailable":
             return ChatReply(UNAVAILABLE, "unavailable", 0, (), *used)
-    reply = await _answer(question, model, gateway, today, token_limit, trace)
+    reply = await _answer(question, model, gateway, today, token_limit, trace, memory)
     reply = replace(
         reply,
         input_tokens=reply.input_tokens + asked.input_tokens,
         output_tokens=reply.output_tokens + asked.output_tokens,
     )
-    if guard is None or reply.status != "checked":  # fixed texts need no check
-        return reply
-    return _answer_checked(reply, await screen(reply.answer, "answer", guard, intent, trace))
+    if guard is not None and reply.status == "checked":  # fixed texts need no check
+        reply = _answer_checked(reply, await screen(reply.answer, "answer", guard, intent, trace))
+    if reply.status != "checked":
+        return replace(reply, suggestion=None, quoted_dates=())
+    if reply.suggestion is not None:
+        trace.event("memory_suggestion", {"subject": reply.suggestion.subject})
+    return reply
 
 
 async def _answer(
@@ -143,21 +165,37 @@ async def _answer(
     today: date,
     token_limit: int | None,
     trace: QuestionTrace,
+    memory: MemoryContext,
 ) -> ChatReply:
-    seen = [question, today.isoformat()]
-    tools = [calculator_tool(seen)]
-    messages: list[BaseMessage] = [HumanMessage(question)]
+    seen = [question, today.isoformat(), *earlier_sources(memory.turns)]
+    suggestions: list[Suggestion] = []
+    tools = [calculator_tool(seen), remember_tool(suggestions)]
+    note = memory_note(memory.facts)
+    messages: list[BaseMessage] = [*earlier_messages(memory.turns), HumanMessage(question)]
     for attempt in (1, 2):
         try:
             messages = await run_agent(
-                messages, model, gateway, today, tools, seen, token_limit, trace.callbacks
+                messages,
+                model,
+                gateway,
+                today,
+                tools,
+                seen,
+                token_limit,
+                trace.callbacks,
+                memory_note=note,
             )
         except TooManySteps as stopped:  # too many steps or tokens
             return _reply(stopped.messages, FAILED, "failed", attempt)
         answer = messages[-1].text.strip()
         problem = answer_problem(answer, seen)
         if problem is None:
-            return _reply(messages, answer, "checked", attempt)
+            checked = _reply(messages, answer, "checked", attempt)
+            return replace(
+                checked,
+                suggestion=suggestions[0] if suggestions else None,
+                quoted_dates=quoted_dates(answer, seen),
+            )
         if attempt == 1:
             trace.event("number_check", {"attempt": 1, "problem": problem})
         messages = [*messages, HumanMessage(f"Correction: {problem}")]

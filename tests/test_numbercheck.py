@@ -91,3 +91,25 @@ def test_month_and_year_from_dates_given():
 
 def test_may_as_a_word_is_not_a_date():
     assert answer_problem("You may have 7 subscriptions.", ['{"count": 7}']) is None
+
+
+def test_quoted_dates():
+    from datetime import date
+
+    from paisa_pilot.numbercheck import quoted_dates
+
+    sources = ['{"date": "2026-12-03", "other": "2026-11-20"}']
+    assert quoted_dates("Rent was paid on 3 Dec.", sources) == (date(2026, 12, 3),)
+    assert quoted_dates("No dates here, ₹500.", sources) == ()
+    assert quoted_dates("Paid on 2026-11-20 and Dec 3.", sources) == (
+        date(2026, 11, 20),
+        date(2026, 12, 3),
+    )
+
+
+def test_quoted_dates_skip_whole_months():
+    """Review fix 1: naming a month doesn't make every date in it 'quoted'."""
+    from paisa_pilot.numbercheck import quoted_dates
+
+    sources = ['{"dates": ["2026-12-03", "2026-12-17", "2026-12-21"]}']
+    assert quoted_dates("In December 2026 you spent most on food.", sources) == ()
