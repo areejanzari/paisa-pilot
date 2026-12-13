@@ -229,3 +229,13 @@ budgets = Table(
     Column("monthly_limit_paise", BigInteger, nullable=False),
     CheckConstraint("monthly_limit_paise > 0", name="limit_positive"),
 )
+
+chat_usage = Table(
+    "chat_usage",
+    metadata,
+    Column("day", Date, primary_key=True),
+    Column("questions", Integer, nullable=False, server_default="0"),
+    Column("input_tokens", BigInteger, nullable=False, server_default="0"),
+    Column("output_tokens", BigInteger, nullable=False, server_default="0"),
+    Column("held_tokens", BigInteger, nullable=False, server_default="0"),  # questions running
+)

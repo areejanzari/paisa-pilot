@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
@@ -9,25 +10,35 @@ from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from langchain.agents import create_agent
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from langchain_openai import ChatOpenAI
+from langgraph.errors import GraphRecursionError
 
 from paisa_pilot.config import get_settings
 from paisa_pilot.mcp.gateway import gateway
 
-INSTRUCTIONS = """You answer questions about the user's own bank transactions, using only
-the tools. Today is {today}.
+INSTRUCTIONS = """You answer questions about the user's own money, using only the tools.
+Today is {today}.
 
 Rules:
-- Every number in your answer must come from a tool result. Never estimate, and never add
-  up amounts yourself: for totals use finance_totals_by_category, which adds up exactly.
-- Copy amounts exactly as the tools give them, with the rupee sign in front.
+- Every number in your answer (amounts, counts, days, dates, percentages) must be copied
+  from a tool result. Never estimate, count, add up or work out a number yourself. For
+  totals over dates use finance_totals_by_category. Use a tool's count for "how many".
+- For a difference, total, average or percentage that no tool gives, call calculator with
+  numbers copied from tool results, then quote its result.
+- Put ₹ before every amount. Whole rupees are fine. Never write amounts in words or
+  shorthand (lakh, crore, k).
+- Prefer the insights_ tools for spending pace, budgets, subscriptions, odd charges, loans,
+  emergency cover, the forecast to next salary, who owes the user, missing statements and
+  monthly summaries. Use the cardbills_ tools for credit card bills.
+- If a tool returns no_data, say there isn't enough data yet.
 - Call finance_list_accounts when you need account labels or the dates that have data. If
   the question asks about dates with no data, say so instead of answering with zero.
 - 'person_transfer', 'unknown' and 'uncategorised' are payments not placed in a spending
   category. Mention them when they make an answer incomplete.
-- You cannot move money and you do not give investment advice.
+- Refuse in one sentence if asked to move or pay money, to recommend buying or selling any
+  investment, or to answer anything that is not about the user's own money.
 - Answer in a few short sentences of plain text, without markdown."""
 
 
@@ -37,10 +48,39 @@ class Answer:
     tool_calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
 
-def gateway_tools(client: Client, mcp_tools: list[Any]) -> list[BaseTool]:
+MAX_STEPS = 20  # model and tool steps in one run; stops a model that never finishes
+
+
+class TooManySteps(Exception):
+    """The run hit MAX_STEPS. Holds the messages so far, so their token use still counts."""
+
+    def __init__(self, messages: list[BaseMessage]) -> None:
+        super().__init__(f"stopped after {MAX_STEPS} steps")
+        self.messages = messages
+
+
+class TooManyTokens(TooManySteps):
+    """The run passed its token limit. Holds the messages so far, like TooManySteps."""
+
+
+def tokens_used(messages: list[BaseMessage]) -> tuple[int, int]:
+    """Tokens sent and received by the model replies among these messages."""
+    used_in = used_out = 0
+    for message in messages:
+        usage = message.usage_metadata if isinstance(message, AIMessage) else None
+        if usage:
+            used_in += usage.get("input_tokens", 0)
+            used_out += usage.get("output_tokens", 0)
+    return used_in, used_out
+
+
+def gateway_tools(
+    client: Client, mcp_tools: list[Any], seen: list[str] | None = None
+) -> list[BaseTool]:
     """Wrap each tool the gateway lists as a LangChain tool that calls it through the client.
 
     Only tools the gateway lists exist for the agent, so the allowlist decides what it can do.
+    Each successful result is also added to `seen`, when given: the numbers a model may quote.
     """
 
     def make(name: str, description: str, schema: dict[str, Any]) -> BaseTool:
@@ -49,7 +89,10 @@ def gateway_tools(client: Client, mcp_tools: list[Any]) -> list[BaseTool]:
                 result = await client.call_tool(name, arguments)
             except ToolError as error:
                 return f"error: {error}"  # shown to the model so it can correct the call
-            return json.dumps(result.structured_content, ensure_ascii=False)
+            text = json.dumps(result.structured_content, ensure_ascii=False)
+            if seen is not None:
+                seen.append(text)
+            return text
 
         return StructuredTool.from_function(
             coroutine=call, name=name, description=description, args_schema=schema
@@ -58,20 +101,46 @@ def gateway_tools(client: Client, mcp_tools: list[Any]) -> list[BaseTool]:
     return [make(t.name, t.description or "", t.input_schema) for t in mcp_tools]
 
 
+async def run_agent(
+    messages: list[BaseMessage],
+    model: BaseChatModel,
+    gateway: FastMCP,
+    today: date,
+    extra_tools: Sequence[BaseTool] = (),
+    seen: list[str] | None = None,
+    token_limit: int | None = None,
+) -> list[BaseMessage]:
+    """One agent run over the gateway's tools (plus any extra ones); every message, in order.
+
+    Raises TooManySteps, with the messages so far, when the run reaches MAX_STEPS, and
+    TooManyTokens once the model replies among the messages (earlier ones passed in
+    included) have used more than `token_limit` tokens, sent and received together.
+    """
+    async with Client(gateway) as client:
+        tools = gateway_tools(client, await client.list_tools(), seen) + list(extra_tools)
+        agent = create_agent(
+            model, tools, system_prompt=INSTRUCTIONS.format(today=today.isoformat())
+        )
+        latest = list(messages)
+        try:
+            async for state in agent.astream(
+                {"messages": messages},
+                config={"recursion_limit": MAX_STEPS},
+                stream_mode="values",
+            ):
+                latest = state["messages"]
+                if token_limit is not None and sum(tokens_used(latest)) > token_limit:
+                    raise TooManyTokens(latest)
+        except GraphRecursionError:
+            raise TooManySteps(latest) from None
+    return latest
+
+
 async def ask(
     question: str, model: BaseChatModel, gateway: FastMCP, today: date | None = None
 ) -> Answer:
     """Run one question through the agent, with the gateway connected in memory."""
-    async with Client(gateway) as client:
-        tools = gateway_tools(client, await client.list_tools())
-        agent = create_agent(
-            model,
-            tools,
-            system_prompt=INSTRUCTIONS.format(today=(today or date.today()).isoformat()),
-        )
-        state = await agent.ainvoke({"messages": [HumanMessage(question)]})
-
-    messages = state["messages"]
+    messages = await run_agent([HumanMessage(question)], model, gateway, today or date.today())
     calls = [
         (call["name"], call["args"])
         for message in messages
@@ -95,11 +164,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     model = ChatOpenAI(model=settings.openai_model, api_key=settings.openai_api_key)
 
-    answer = asyncio.run(ask(args.question, model, gateway))
+    from paisa_pilot import chat  # here, not at the top: chat imports this module
+
+    reply = asyncio.run(
+        chat.chat(args.question, model, gateway, date.today(), settings.chat_question_max_tokens)
+    )
     if args.trace:
-        for name, arguments in answer.tool_calls:
-            print(f"[tool] {name} {json.dumps(arguments)}")
-    print(answer.text)
+        for item in reply.trace:
+            print(f"[tool] {item.tool} {json.dumps(item.arguments, ensure_ascii=False)}")
+    print(reply.answer)
+    print(f"[{reply.status}]")
     return 0
 
 

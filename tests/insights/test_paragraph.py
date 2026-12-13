@@ -32,13 +32,16 @@ def summary(txn):
 
 
 def test_numbers_in():
-    text = "₹1,20,000 and 38.5% in 2026, 3 times. Not x2 or 4th."
+    # A number glued to letters ('x2', 'Rs.850') is still a number and still checked.
+    text = "₹1,20,000 and 38.5% in 2026, 3 times. Also x2, 4th and Rs.850."
     assert numbers_in(text) == {
         Decimal("120000"),
         Decimal("38.5"),
         Decimal("2026"),
         Decimal("3"),
+        Decimal("2"),
         Decimal("4"),
+        Decimal("850"),
     }
 
 

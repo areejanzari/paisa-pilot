@@ -1,14 +1,18 @@
 """What routes receive through FastAPI's Depends."""
 
 from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
 from datetime import date
 from typing import Annotated
 
 from fastapi import Depends, Request
+from fastmcp import FastMCP
+from langchain_core.language_models import BaseChatModel
 from sqlalchemy import Connection
 
 from paisa_pilot.cardbills.mailbox import ListMailbox, Mailbox, NotConnected, gmail_mailbox
 from paisa_pilot.categoriser import Classify
+from paisa_pilot.config import get_settings
 from paisa_pilot.db import get_engine
 from paisa_pilot.demo.emails import bill_emails
 from paisa_pilot.demo.priya import generate
@@ -75,3 +79,45 @@ def get_open_mailbox(request: Request) -> OpenMailbox:
 
 
 MailboxDep = Annotated[OpenMailbox, Depends(get_open_mailbox)]
+
+
+MODEL_TIMEOUT_SECONDS = 30
+
+
+def get_chat_model() -> BaseChatModel | None:
+    """The OpenAI chat model, or None when OPENAI_API_KEY or OPENAI_MODEL is not set."""
+    settings = get_settings()
+    if settings.openai_api_key is None or not settings.openai_model:
+        return None
+    from langchain_openai import ChatOpenAI  # imported here: the API starts without it
+
+    return ChatOpenAI(
+        model=settings.openai_model,
+        api_key=settings.openai_api_key,
+        timeout=MODEL_TIMEOUT_SECONDS,
+    )
+
+
+ChatModelDep = Annotated[BaseChatModel | None, Depends(get_chat_model)]
+
+
+def get_gateway() -> FastMCP:
+    """The one MCP gateway: allowlist, audit and masking around every tool the chat uses."""
+    from paisa_pilot.mcp.gateway import gateway
+
+    return gateway
+
+
+GatewayDep = Annotated[FastMCP, Depends(get_gateway)]
+
+
+UsageTx = Callable[[], AbstractContextManager[Connection]]
+
+
+def get_usage_tx() -> UsageTx:
+    """Short transactions of their own for the chat's daily-cap bookkeeping, committed at
+    once, so a question in flight never holds the day's row locked."""
+    return lambda: get_engine().begin()
+
+
+UsageTxDep = Annotated[UsageTx, Depends(get_usage_tx)]

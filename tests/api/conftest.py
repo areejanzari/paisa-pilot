@@ -1,10 +1,17 @@
+from contextlib import nullcontext
 from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from paisa_pilot.api import create_app
-from paisa_pilot.api.deps import get_classifier, get_conn, get_writer
+from paisa_pilot.api.deps import (
+    get_chat_model,
+    get_classifier,
+    get_conn,
+    get_usage_tx,
+    get_writer,
+)
 from paisa_pilot.categoriser import Category
 
 
@@ -15,6 +22,8 @@ def client(conn):
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_classifier] = lambda: None  # as if OpenAI is not set up
     app.dependency_overrides[get_writer] = lambda: None
+    app.dependency_overrides[get_chat_model] = lambda: None  # never the real OpenAI
+    app.dependency_overrides[get_usage_tx] = lambda: lambda: nullcontext(conn)
     with TestClient(app) as test_client:
         yield test_client
 
@@ -30,6 +39,8 @@ def client_with_model(conn):
     app.dependency_overrides[get_conn] = lambda: conn
     app.dependency_overrides[get_classifier] = lambda: label_everything_unknown
     app.dependency_overrides[get_writer] = lambda: None
+    app.dependency_overrides[get_chat_model] = lambda: None  # never the real OpenAI
+    app.dependency_overrides[get_usage_tx] = lambda: lambda: nullcontext(conn)
     with TestClient(app) as test_client:
         yield test_client
 
@@ -41,5 +52,7 @@ def unit_client():
     app.dependency_overrides[get_conn] = lambda: MagicMock()
     app.dependency_overrides[get_classifier] = lambda: None
     app.dependency_overrides[get_writer] = lambda: None
+    app.dependency_overrides[get_chat_model] = lambda: None  # never the real OpenAI
+    app.dependency_overrides[get_usage_tx] = lambda: lambda: nullcontext(MagicMock())
     with TestClient(app) as test_client:
         yield test_client
