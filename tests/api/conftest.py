@@ -9,10 +9,13 @@ from paisa_pilot.api.deps import (
     get_chat_model,
     get_classifier,
     get_conn,
+    get_guard_dep,
+    get_tracer_dep,
     get_usage_tx,
     get_writer,
 )
 from paisa_pilot.categoriser import Category
+from paisa_pilot.tracing import NO_TRACER
 
 
 @pytest.fixture
@@ -24,6 +27,8 @@ def client(conn):
     app.dependency_overrides[get_writer] = lambda: None
     app.dependency_overrides[get_chat_model] = lambda: None  # never the real OpenAI
     app.dependency_overrides[get_usage_tx] = lambda: lambda: nullcontext(conn)
+    app.dependency_overrides[get_guard_dep] = lambda: None  # never AWS
+    app.dependency_overrides[get_tracer_dep] = lambda: NO_TRACER  # never Langfuse
     with TestClient(app) as test_client:
         yield test_client
 
@@ -41,6 +46,8 @@ def client_with_model(conn):
     app.dependency_overrides[get_writer] = lambda: None
     app.dependency_overrides[get_chat_model] = lambda: None  # never the real OpenAI
     app.dependency_overrides[get_usage_tx] = lambda: lambda: nullcontext(conn)
+    app.dependency_overrides[get_guard_dep] = lambda: None  # never AWS
+    app.dependency_overrides[get_tracer_dep] = lambda: NO_TRACER  # never Langfuse
     with TestClient(app) as test_client:
         yield test_client
 
@@ -54,5 +61,7 @@ def unit_client():
     app.dependency_overrides[get_writer] = lambda: None
     app.dependency_overrides[get_chat_model] = lambda: None  # never the real OpenAI
     app.dependency_overrides[get_usage_tx] = lambda: lambda: nullcontext(MagicMock())
+    app.dependency_overrides[get_guard_dep] = lambda: None  # never AWS
+    app.dependency_overrides[get_tracer_dep] = lambda: NO_TRACER  # never Langfuse
     with TestClient(app) as test_client:
         yield test_client

@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from datetime import date
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Request
 from fastmcp import FastMCP
@@ -20,6 +20,10 @@ from paisa_pilot.insights.paragraph import Writer, openai_writer
 from paisa_pilot.insights.reports import coverage_now, latest_dates
 from paisa_pilot.llm_classifier import MissingSettings, openai_classifier
 from paisa_pilot.storage.tokens import MissingKey, get_cipher
+
+if TYPE_CHECKING:  # boto3 and Langfuse load only when the chat first needs them
+    from paisa_pilot.guardrails.check import Guard
+    from paisa_pilot.tracing import Tracer
 
 
 def get_conn() -> Iterator[Connection]:
@@ -121,3 +125,23 @@ def get_usage_tx() -> UsageTx:
 
 
 UsageTxDep = Annotated[UsageTx, Depends(get_usage_tx)]
+
+
+def get_guard_dep() -> "Guard | None":
+    """The Bedrock guardrail, or None when it is not set up."""
+    from paisa_pilot.guardrails.check import get_guard
+
+    return get_guard()
+
+
+GuardDep = Annotated["Guard | None", Depends(get_guard_dep)]
+
+
+def get_tracer_dep() -> "Tracer":
+    """Langfuse tracing for the owner, or a tracer that does nothing."""
+    from paisa_pilot.tracing import get_tracer
+
+    return get_tracer()
+
+
+TracerDep = Annotated["Tracer", Depends(get_tracer_dep)]

@@ -43,3 +43,25 @@ def test_chat_token_limits_default(monkeypatch):
     settings = Settings(_env_file=None, **REQUIRED)
     assert settings.chat_daily_tokens == 100_000
     assert settings.chat_question_max_tokens == 30_000
+
+
+def test_aws_defaults(monkeypatch):
+    for name in ("AWS_REGION", "BEDROCK_GUARDRAIL_ID", "BEDROCK_GUARDRAIL_VERSION"):
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings(_env_file=None, **REQUIRED)
+    assert settings.aws_region == "ap-south-1"
+    assert (settings.bedrock_guardrail_id, settings.bedrock_guardrail_version) == (None, None)
+
+
+@pytest.mark.parametrize("name", ["LANGFUSE_HOST", "LANGFUSE_BASE_URL"])
+def test_langfuse_address_from_either_name(monkeypatch, name):
+    for other in ("LANGFUSE_HOST", "LANGFUSE_BASE_URL"):
+        monkeypatch.delenv(other, raising=False)
+    monkeypatch.setenv(name, "https://jp.cloud.langfuse.com")
+    assert Settings(_env_file=None, **REQUIRED).langfuse_host == "https://jp.cloud.langfuse.com"
+
+
+def test_langfuse_address_default(monkeypatch):
+    for other in ("LANGFUSE_HOST", "LANGFUSE_BASE_URL"):
+        monkeypatch.delenv(other, raising=False)
+    assert Settings(_env_file=None, **REQUIRED).langfuse_host == "https://cloud.langfuse.com"

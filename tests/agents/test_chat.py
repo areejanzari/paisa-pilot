@@ -201,6 +201,7 @@ def test_command_line_prints_answer_status_and_trace(monkeypatch, capsys):
     from paisa_pilot import agent
     from paisa_pilot import chat as chat_module
     from paisa_pilot.chat import ChatReply, TraceItem
+    from paisa_pilot.tracing import NO_TRACE, NO_TRACER
 
     monkeypatch.setattr(
         agent,
@@ -210,9 +211,13 @@ def test_command_line_prints_answer_status_and_trace(monkeypatch, capsys):
         ),
     )
     monkeypatch.setattr(agent, "ChatOpenAI", lambda **kwargs: object())
+    monkeypatch.setattr(agent, "get_guard", lambda: None)
+    monkeypatch.setattr(agent, "get_tracer", lambda: NO_TRACER)
 
-    async def fake_chat(question, model, gateway, today, token_limit):
+    async def fake_chat(question, model, gateway, today, token_limit, *, guard, trace, intent):
         assert token_limit == 30_000  # one question is limited on the command line too
+        assert (guard, trace) == (None, NO_TRACE)  # no tracer: no install id is looked up
+        assert intent is None  # no guardrail, so no second opinion
         trace = (TraceItem("insights_forecast", {}, '{"x": 1}'),)
         return ChatReply("You have ₹1.", "checked", 1, trace, 0, 0)
 

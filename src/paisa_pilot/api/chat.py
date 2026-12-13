@@ -2,7 +2,9 @@
 
 A daily token limit (tokens sent and received together) is checked before the model is
 called; past it, nothing is sent to the model that day. One question is also stopped once
-it passes its own token limit.
+it passes its own token limit. The Bedrock guardrail checks the question and the answer;
+a refused question still costs REFUSED_TOKENS, so refusals can't be sent without limit.
+Every question is traced for the owner when Langfuse is set up.
 """
 
 from datetime import date
@@ -11,11 +13,14 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from paisa_pilot.api.deps import ChatModelDep, GatewayDep, UsageTxDep
-from paisa_pilot.chat import chat
+from paisa_pilot.api.deps import ChatModelDep, GatewayDep, GuardDep, TracerDep, UsageTxDep
+from paisa_pilot.chat import ChatReply, chat
 from paisa_pilot.config import get_settings
+from paisa_pilot.guardrails.intent import ModelIntentChecker
 from paisa_pilot.jsonable import as_json
 from paisa_pilot.storage.chat_usage import reserve_question, settle_question
+from paisa_pilot.storage.install import install_id
+from paisa_pilot.tracing import NO_TRACER
 
 router = APIRouter()
 
@@ -25,12 +30,27 @@ NOT_SET_UP = "chat is not set up: set OPENAI_API_KEY and OPENAI_MODEL in .env"
 # Held for each question while it runs, then swapped for the tokens it really used (more or
 # less than this). It keeps questions sent together from all slipping under the limit.
 HOLD_TOKENS = 10_000
+# The least a refused question costs, so refusals can't be sent without limit.
+REFUSED_TOKENS = 1_000
+# Shown under the chat box by the dashboard.
+PRIVACY_NOTE = (
+    "Chats are logged to improve answers. Phone numbers, UPI ids and account numbers are "
+    "hidden. Questions and answers are checked by Amazon Web Services for safety."
+)
 
 
 class ChatIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     question: str = Field(min_length=1, max_length=500)
+
+
+def charged_tokens(reply: ChatReply) -> tuple[int, int]:
+    """Tokens to count for a reply: what it used, and at least REFUSED_TOKENS if refused."""
+    used_in, used_out = reply.input_tokens, reply.output_tokens
+    if reply.status in ("refused", "unavailable"):
+        used_in = max(used_in, REFUSED_TOKENS - used_out)
+    return used_in, used_out
 
 
 @router.post("/chat")
@@ -40,6 +60,8 @@ async def post_chat(
     model: ChatModelDep,
     gateway: GatewayDep,
     usage_tx: UsageTxDep,
+    guard: GuardDep,
+    tracer: TracerDep,
 ) -> dict[str, Any]:
     question = body.question.strip()
     if not question:
@@ -49,22 +71,42 @@ async def post_chat(
 
     settings = get_settings()
     today = date.today()
+    mode = request.app.state.mode
+    user_id = "demo"
+    if mode != "demo" and tracer is not NO_TRACER:  # the id is only needed for traces
+        with usage_tx() as conn:
+            user_id = install_id(conn)
+    trace = tracer.start(question, user_id, [mode, "guardrail:on" if guard else "guardrail:off"])
+
     with usage_tx() as conn:
         reserved = reserve_question(conn, today, HOLD_TOKENS, settings.chat_daily_tokens)
     if not reserved:
-        limit = LIMIT_DEMO if request.app.state.mode == "demo" else LIMIT_REAL
+        limit = LIMIT_DEMO if mode == "demo" else LIMIT_REAL
+        trace.finish(limit, "limit_reached", 0, 0, 0)
         return {"answer": limit, "status": "limit_reached", "attempts": 0, "trace": []}
 
     try:
-        reply = await chat(question, model, gateway, today, settings.chat_question_max_tokens)
+        reply = await chat(
+            question,
+            model,
+            gateway,
+            today,
+            settings.chat_question_max_tokens,
+            guard=guard,
+            trace=trace,
+            intent=ModelIntentChecker(model) if guard is not None else None,
+        )
     except Exception as error:  # the model service down, a timeout, a bad key
+        trace.finish("", "error", 0, 0, 0, error=type(error).__name__)
         # The hold stays counted: tokens may have been used before the failure.
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "the chat model could not be reached"
         ) from error
 
+    used_in, used_out = charged_tokens(reply)
     with usage_tx() as conn:
-        settle_question(conn, today, reply.input_tokens, reply.output_tokens, HOLD_TOKENS)
+        settle_question(conn, today, used_in, used_out, HOLD_TOKENS)
+    trace.finish(reply.answer, reply.status, reply.attempts, used_in, used_out)
     return {
         "answer": reply.answer,
         "status": reply.status,
