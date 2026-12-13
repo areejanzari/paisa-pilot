@@ -42,7 +42,7 @@ def test_forecast_endpoint(client, priya_db):
     body = response.json()
     assert no_paise(body)
     assert body["salary_day_source"] == "history"
-    assert body["card_bills_tracked"] is False
+    assert body["card_bills_tracked"] is True
     assert body["salary_date"].endswith("-01")
     assert all(e["category"] != "card_payment" for e in body["expected"])
 

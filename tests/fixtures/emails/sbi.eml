@@ -1,0 +1,24 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@sbi-cards.example;
+       dmarc=pass (p=QUARANTINE) header.from=sbi-cards.example
+From: SBI Card <statements@sbi-cards.example>
+To: customer@mail.example
+Subject: Your SBI Card e-statement
+Date: Wed, 02 Dec 2026 10:15:00 +0530
+Message-ID: <golden-sbi@sbi-cards.example>
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+
+<html><head><style>td { color: #333; }</style></head>
+<body>
+<p>Dear Cardholder,</p>
+<p>Here is the summary of your SBI Card XXXX XXXX XXXX 1122.</p>
+<table>
+<tr><td>Statement Date</td><td>02 Dec 2026</td></tr>
+<tr><td>Total Amount Due</td><td>&#8377; 6,210.50</td></tr>
+<tr><td>Minimum Amount Due</td><td>&#8377; 310.00</td></tr>
+<tr><td>Payment Due Date</td><td>22 Dec 2026</td></tr>
+</table>
+<script>var tracking = "Total Amount Due Rs. 1.00";</script>
+<p>Thank you for using SBI Card.</p>
+</body></html>

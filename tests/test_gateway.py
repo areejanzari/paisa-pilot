@@ -118,3 +118,11 @@ async def test_real_transactions_come_through_the_gateway_masked(conn):
     row = result.structured_content["transactions"][0]
     assert row["narration"] == "UPI/DR/1/ra***@okaxis"
     assert row["amount_rupees"] == "500.00"
+
+
+async def test_cardbills_read_tools_only():
+    assert {"cardbills_list_bills", "cardbills_list_unread"} <= ALLOWED_TOOLS
+    async with Client(real_gateway) as client:
+        names = {t.name for t in await client.list_tools()}
+    assert {"cardbills_list_bills", "cardbills_list_unread"} <= names
+    assert not any("sync" in name or "connect" in name for name in names)

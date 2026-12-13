@@ -1,0 +1,25 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@hdfc-cards.example;
+       spf=pass smtp.mailfrom=statements@hdfc-cards.example;
+       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=hdfc-cards.example
+From: HDFC Bank Credit Cards <Statements@hdfc-cards.example>
+To: customer@mail.example
+Subject: Your HDFC Bank Credit Card Statement
+Date: Thu, 12 Nov 2026 09:00:00 +0530
+Message-ID: <golden-hdfc@hdfc-cards.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Dear Customer,
+
+Your HDFC Bank Credit Card statement for card ending 4821 is ready.
+
+Statement Date: 12/11/2026
+Total Amount Due: Rs. 18,450.00
+Minimum Amount Due: Rs. 920.00
+Payment Due Date: 02/12/2026
+
+Please pay on time to avoid late payment charges.
+
+Warm regards,
+Credit Cards Team

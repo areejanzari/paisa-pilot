@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import SecretStr
@@ -18,6 +19,10 @@ class Settings(ModeSettings):
     postgres_port: int = 5432
     openai_api_key: SecretStr | None = None
     openai_model: str | None = None
+    # Card bills from Gmail (real setup only). The key encrypts the stored Gmail grant; the
+    # file is the OAuth client downloaded from Google Cloud, kept outside the repo.
+    paisa_token_key: SecretStr | None = None
+    gmail_client_file: Path | None = None
 
 
 @lru_cache

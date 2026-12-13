@@ -1,15 +1,16 @@
 """Read rows from the database and run the pure insight functions on them. Read-only."""
 
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import Connection, func, select
 
+from paisa_pilot.cardbills.status import BillStatus, Card, bill_statuses
 from paisa_pilot.categoriser import payee_key
 from paisa_pilot.insights.coverage import AccountCoverage, check_coverage
 from paisa_pilot.insights.data import Period, Txn, month_end, month_start, previous_months
 from paisa_pilot.insights.emergency import EmergencyCover, emergency_cover
-from paisa_pilot.insights.forecast import Forecast, forecast
+from paisa_pilot.insights.forecast import CardBillDue, Forecast, forecast
 from paisa_pilot.insights.ious import (
     Iou,
     IouStatus,
@@ -23,6 +24,7 @@ from paisa_pilot.insights.odd_charges import OddCharge, odd_charges
 from paisa_pilot.insights.recurring import Recurring, Subscriptions, find_recurring, subscriptions
 from paisa_pilot.insights.spending import USUAL_MONTHS, SpendingMonth, spending_month
 from paisa_pilot.insights.summary import MonthlySummary, monthly_summary
+from paisa_pilot.storage.cards import UnreadEmail, list_bills, list_cards, list_unread
 from paisa_pilot.storage.ious import list_ious, list_repayments
 from paisa_pilot.storage.loans import dismissed_keys, list_loans
 from paisa_pilot.storage.payees import load_names
@@ -31,6 +33,8 @@ from paisa_pilot.storage.queries import latest_balances, list_accounts
 from paisa_pilot.storage.schema import ious, statements, transactions
 
 HISTORY_MONTHS = 12  # how far back recurring payments and odd charges look
+BILLS_SHOWN_DAYS = 60  # card bills due this long ago are still shown
+SETTLED = {"paid_seen", "nothing_due"}
 
 
 @dataclass(frozen=True)
@@ -43,6 +47,14 @@ class RecurringReport:
 class LoansReport:
     loans: tuple[LoanStatus, ...]
     proposals: tuple[Recurring, ...]  # EMIs found in the statements, not yet confirmed
+
+
+@dataclass(frozen=True)
+class BillsReport:
+    bills: tuple[BillStatus, ...]  # due in the last 60 days or later
+    unread: tuple[UnreadEmail, ...]
+    cards: tuple[Card, ...]
+    data_up_to: date | None  # "no payment seen up to" this date
 
 
 @dataclass(frozen=True)
@@ -193,15 +205,46 @@ def emergency_now(conn: Connection, today: date) -> EmergencyCover | None:
     )
 
 
+def _recent_bills(conn: Connection, txns: list[Txn], today: date) -> list[BillStatus]:
+    """Bills due in the last 60 days or later, each matched against the statements."""
+    statuses = bill_statuses(list_bills(conn), list_cards(conn), txns, today)
+    oldest = today - timedelta(days=BILLS_SHOWN_DAYS)
+    return [s for s in statuses if s.due_date >= oldest]
+
+
+def bills_now(conn: Connection, today: date) -> BillsReport:
+    history = _history(conn, today)
+    txns, up_to = ([], None) if history is None else (history[0], max(history[1].values()))
+    return BillsReport(
+        bills=tuple(_recent_bills(conn, txns, today)),
+        unread=tuple(list_unread(conn)),
+        cards=tuple(list_cards(conn)),
+        data_up_to=up_to,
+    )
+
+
 def forecast_now(conn: Connection, today: date) -> Forecast | None:
-    """Card bills join in Module 6; until then the forecast says they aren't tracked."""
+    """Unpaid card bills come off the forecast once any card is set up."""
     history = _history(conn, today)
     if history is None:
         return None
     txns, latest, _ = history
     balances, no_balance = latest_balances(conn)
     items = find_recurring(txns, latest)
-    return forecast(balances, no_balance, txns, items, load_settings(conn), today)
+    bills = [
+        CardBillDue(s.card, s.due_date, s.total_paise, s.status in SETTLED)
+        for s in _recent_bills(conn, txns, today)
+    ]
+    return forecast(
+        balances,
+        no_balance,
+        txns,
+        items,
+        load_settings(conn),
+        today,
+        card_bills=bills,
+        card_bills_tracked=bool(list_cards(conn)),
+    )
 
 
 def ious_now(conn: Connection, today: date) -> IousReport:

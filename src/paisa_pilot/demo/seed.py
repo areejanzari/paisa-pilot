@@ -1,18 +1,19 @@
-"""Load Priya into the database, and wipe it for a fresh demo.
-
-Seeding goes through the real importer: each statement is drawn as a PDF and imported like
-an upload, so the demo runs the same parser, checks and duplicate detection as real data.
-"""
-
 from dataclasses import dataclass
+from datetime import datetime, time
 
 from sqlalchemy import Connection, bindparam, delete, select, update
 
+from paisa_pilot.cardbills.email import IST
+from paisa_pilot.cardbills.mailbox import ListMailbox
+from paisa_pilot.cardbills.reader import ISSUERS
+from paisa_pilot.cardbills.sync import sync_bills
 from paisa_pilot.categoriser import UNNAMED, payee_key
+from paisa_pilot.demo.emails import bill_emails
 from paisa_pilot.demo.pdf import render_statement
 from paisa_pilot.demo.priya import DemoData, DemoIou
 from paisa_pilot.importer import import_statement
 from paisa_pilot.parsers.bank.statement import Status
+from paisa_pilot.storage.cards import add_card
 from paisa_pilot.storage.ious import add_iou, add_repayment
 from paisa_pilot.storage.payees import clean_name, save_name
 from paisa_pilot.storage.preferences import save_settings, set_budget
@@ -90,6 +91,7 @@ def seed_demo(conn: Connection, data: DemoData) -> SeedResult:
                 save_name(conn, payee_key(t.narration, t.direction.value), name, "llm")
     for marked in data.ious:
         _mark(conn, data.account, marked)
+    _read_bills(conn, data)
     save_settings(conn, data.settings)
     for category, limit_paise in data.budgets.items():
         set_budget(conn, category, limit_paise)
@@ -121,6 +123,23 @@ def _mark(conn: Connection, account: str, marked: DemoIou) -> None:
     for day in marked.confirmed:
         credit_id, paise = _person_transfer(conn, account, day, "credit")
         add_repayment(conn, iou.id, credit_id, paise)
+
+
+def _read_bills(conn: Connection, data: DemoData) -> None:
+    """Set up Priya's cards, then read her bill emails through the same sync as real mail."""
+    for card in data.cards:
+        add_card(
+            conn,
+            label=card.label,
+            issuer=card.issuer,
+            last4=card.last4,
+            senders=[card.sender],
+            payee_match=ISSUERS[card.issuer].payee_match,
+        )
+    first = datetime.combine(data.statements[0].period_start, time(), IST)
+    end = datetime.combine(data.statements[-1].period_end, time(23, 59), IST)
+    # last_synced = the first statement's start, so every bill is in range, not only 90 days.
+    sync_bills(conn, ListMailbox(bill_emails(data)), end, first)
 
 
 def reset_demo(conn: Connection, data: DemoData) -> SeedResult:

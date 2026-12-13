@@ -172,8 +172,8 @@ def test_money_ahead_on_priya(priya_db):
     f = forecast_now(priya_db, END)
     assert (f.as_of, f.salary_date, f.salary_day_source) == (END, date(2027, 1, 1), "history")
     assert [e.name for e in f.expected] == ["JIOHOTSTAR", "AIRTEL POSTPAID", "APPLE ICLOUD"]
-    assert f.card_bills_tracked is False
-    assert f.forecast_paise == f.balance_paise - f.expected_paise
+    assert f.card_bills_tracked is True  # Priya's cards come with Module 6
+    assert f.forecast_paise == f.balance_paise - f.expected_paise - f.card_bills_paise
 
     cover = emergency_now(priya_db, END)
     assert len(cover.months_used) == 3

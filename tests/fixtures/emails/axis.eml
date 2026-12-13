@@ -1,0 +1,17 @@
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@axis-cards.example;
+       dmarc=pass (p=REJECT) header.from=axis-cards.example
+From: Axis Bank <cards@axis-cards.example>
+To: customer@mail.example
+Subject: Axis Bank Credit Card Statement
+Date: Wed, 16 Dec 2026 11:00:00 +0530
+Message-ID: <golden-axis@axis-cards.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+
+Dear Customer,
+Your statement for Axis Bank credit card no. ending 7788 has been generated.
+Statement Generation Date 16-12-2026
+Total Payment Due Rs.3,050.75
+Minimum Payment Due Rs.200
+Payment Due Date 05-01-2027
