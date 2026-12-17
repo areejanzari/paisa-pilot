@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 from reportlab.pdfgen import canvas
 
+from paisa_pilot import tracing
 from paisa_pilot.db import database_is_up, get_engine
+from paisa_pilot.guardrails import check
 
 PAGE_HEIGHT = 842  # A4 in points; reportlab measures y from the bottom
 
@@ -47,6 +49,18 @@ def draw_statement(path: Path, password: str | None = None) -> None:
     text(40, "Closing Balance")
     right(200, "9,300.00")
     pdf.save()
+
+
+@pytest.fixture(autouse=True)
+def no_real_langfuse_or_aws(monkeypatch):
+    """No test sends traces to the real Langfuse or asks the real AWS guardrail."""
+    monkeypatch.setattr(tracing, "tracer_from_settings", lambda settings: tracing.NO_TRACER)
+    monkeypatch.setattr(check, "guard_from_settings", lambda settings: None)
+    tracing.get_tracer.cache_clear()
+    check.get_guard.cache_clear()
+    yield
+    tracing.get_tracer.cache_clear()
+    check.get_guard.cache_clear()
 
 
 @pytest.fixture
