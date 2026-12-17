@@ -1,0 +1,283 @@
+/* The Loans page: loans, found EMIs, the loan form, and the prepay comparison. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: 28px;
+}
+
+.section {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0 0 6px;
+  font-size: 19px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--tl);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.item:last-child {
+  border-bottom: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.name {
+  font-weight: 600;
+  font-size: 17px;
+}
+
+.sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fact dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.fact dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.small,
+.ghost {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.ghost {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.small:hover {
+  border-color: var(--muted);
+}
+
+.small:disabled,
+.ghost:disabled,
+.form button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--due-bg);
+  border-radius: var(--rc);
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ask legend,
+.ask span {
+  font-size: 14px;
+  color: var(--due-ink);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hi-ink);
+}
+
+.warnLine {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hi-ink);
+}
+
+.form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  padding: 14px;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  min-width: 0;
+}
+
+.formTitle {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 17px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.field input,
+.field select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  max-width: 100%;
+  width: 100%;
+}
+
+/* A figure field keeps the figures font: the rule above would otherwise win over .n. */
+.field input:global(.n) {
+  font-family: var(--f-num), monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Its hint ("Leave empty to work it out") is words. */
+.field input:global(.n)::placeholder {
+  font-family: var(--f-body), sans-serif;
+}
+
+.formActions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.formError {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+  color: var(--hi-ink);
+}
+
+.prepay {
+  border-top: 1px dashed var(--line);
+  padding-top: 10px;
+}
+
+.prepay summary {
+  cursor: pointer;
+  font-weight: 600;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.prepayForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.side {
+  padding: 14px;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sideTitle {
+  margin: 0;
+  font-size: 15px;
+}
+
+.big {
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.assume {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+@media (max-width: 600px) {
+  .sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

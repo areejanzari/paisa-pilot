@@ -1,0 +1,45 @@
+/* The light feature block from night-home.html. */
+
+.feat {
+  --tl: var(--feat-line);
+  background: var(--feat-bg);
+  color: var(--feat-ink);
+  border-radius: var(--r);
+  padding: 22px;
+}
+
+.title {
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+.label {
+  width: 62%;
+  font-weight: 400;
+  font-family: var(--f-body), sans-serif;
+}
+
+/* Beats the left alignment of .t td. */
+.feat .amount {
+  text-align: right;
+}
+
+.total {
+  font-weight: 600;
+}
+
+.note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--feat-muted);
+}
+
+.stale {
+  color: var(--feat-ink);
+  font-weight: 600;
+}
+
+.feat a:hover {
+  color: var(--feat-ink);
+  opacity: 0.75;
+}

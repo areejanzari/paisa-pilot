@@ -1,0 +1,449 @@
+/* Chart pieces over the Night shift tokens. Mark colours are set inline as token references
+   (var(--bar), var(--grey), ...); text here always wears text tokens, never a series colour. */
+
+/* ChartFrame */
+.frame {
+  margin: 0;
+  padding: 24px 24px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+.title {
+  font-size: 18px;
+}
+
+.toggle {
+  font: inherit;
+  font-size: 13px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 32px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+
+.toggle:hover,
+.toggle[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--muted);
+}
+
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  --tl: var(--line);
+}
+
+.table thead th {
+  font-family: var(--f-body), sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.table tbody th {
+  font-family: var(--f-body), sans-serif;
+  font-weight: 500;
+}
+
+.table th:not(:first-child),
+.table td {
+  text-align: right;
+}
+
+/* SVG charts: the plot scrolls sideways on narrow screens rather than shrinking. */
+.scroll {
+  overflow-x: auto;
+}
+
+.plot {
+  position: relative;
+}
+
+.svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.svgWord {
+  fill: var(--ink);
+  font-family: var(--f-body), sans-serif;
+  font-size: 14px;
+}
+
+.svgFigure {
+  fill: var(--ink);
+  font-family: var(--f-num), monospace;
+  font-size: 14px;
+}
+
+.svgNote {
+  fill: var(--muted);
+  font-family: var(--f-num), monospace;
+  font-size: 12px;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+/* MonthBars labels. The plot is 1000 units wide, so its labels shrink with it: 14 units is
+   16.7 px at 1190 px wide but 6.4 px at the 460 px a phone gets. The chart's box is a size
+   container, and below 840 px wide the labels grow in plot units, in three steps, so every
+   one stays at least 11 px (month names and the chosen month's figure) or 10 px (kept
+   figures). Bigger labels sit further from the bars, so room is made above and below the
+   plot (as margin, which leaves the plot box, and with it the tooltip, where it was). The
+   room is in cqw: 0.1cqw is one plot unit while the plot fills the box (from 460 px on). */
+.barsScroll {
+  container: bars / inline-size;
+}
+
+/* With more than six months the full labels don't fit side by side: the month alone and
+   "40.5%" (or "so far") take their place. The full words stay in the tooltip and table. */
+.short {
+  display: none;
+}
+
+.dense .full {
+  display: none;
+}
+
+.dense .short {
+  display: inline;
+}
+
+.noteWord {
+  font-family: var(--f-body), sans-serif;
+}
+
+@container bars (max-width: 839.98px) {
+  .plot {
+    margin: var(--room-above) 0 var(--room-below);
+  }
+
+  .monthRow {
+    font-size: var(--month-size);
+    transform: translateY(var(--month-down));
+  }
+
+  .noteRow {
+    font-size: var(--note-size);
+    transform: translateY(var(--note-down));
+  }
+
+  .figureRow {
+    font-size: var(--figure-size);
+    transform: translateY(calc(-1 * var(--figure-up)));
+  }
+
+  /* 700 to 840 px: 17 units is 11.9 px at 700. */
+  .plot {
+    --month-size: 17px;
+    --note-size: 15px;
+    --figure-size: 17px;
+    --month-down: 2px;
+    --note-down: 7px;
+    --figure-up: 1px;
+    --room-above: 0px;
+    --room-below: 0.8cqw;
+  }
+}
+
+/* 560 to 700 px: 21 units is 11.8 px at 560. */
+@container bars (max-width: 699.98px) {
+  .plot {
+    --month-size: 21px;
+    --note-size: 18px;
+    --figure-size: 21px;
+    --month-down: 5px;
+    --note-down: 15px;
+    --figure-up: 2px;
+    --room-above: 0.3cqw;
+    --room-below: 1.7cqw;
+  }
+}
+
+/* 460 px (the least the plot is drawn at) to 560 px: 26 units is 12 px at 460, 24 is 11 px. */
+@container bars (max-width: 559.98px) {
+  .plot {
+    --month-size: 26px;
+    --note-size: 22px;
+    --figure-size: 24px; /* 11 px at 460, and narrow enough to clear the next bar at 13 months */
+    --month-down: 8px;
+    --note-down: 23px;
+    --figure-up: 3px;
+    --room-above: max(5px, 0.9cqw);
+    --room-below: max(14px, 2.6cqw);
+  }
+
+  /* Thirteen 35 px columns: a six-character figure ("-12.3%") fits only set a little tighter. */
+  .dense .noteRow.short {
+    letter-spacing: -0.06em;
+  }
+}
+
+/* The projected figure: the coral text ink, not the coral series colour. */
+.projInk {
+  fill: var(--hi-ink);
+}
+
+/* A mark that carries a value: focusable, with a hit area bigger than the paint. */
+.mark {
+  outline: none;
+  cursor: default;
+}
+
+.hit {
+  fill: transparent;
+  stroke: none;
+}
+
+.mark:focus-visible .hit {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.mark:hover .lift,
+.mark:focus-visible .lift,
+.htmlMark:hover .lift,
+.htmlMark.lift:hover,
+.htmlMark:focus-visible .lift,
+.htmlMark.lift:focus-visible {
+  filter: brightness(1.18);
+}
+
+.htmlMark {
+  position: relative;
+  outline: none;
+}
+
+.htmlMark:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* MonthBars */
+.barFill,
+.incomeTick {
+  pointer-events: none;
+}
+
+/* TrendLine */
+.line,
+.projection,
+.usual {
+  pointer-events: none;
+}
+
+/* RankedBars */
+.ranked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 14px;
+  border-radius: var(--rc);
+}
+
+.rankLabel {
+  width: 130px;
+  flex: none;
+}
+
+.track {
+  flex: 1;
+  height: 10px;
+  background: var(--track);
+  border-radius: 0 4px 4px 0;
+}
+
+.rankFill {
+  display: block;
+  height: 10px;
+  border-radius: 0 4px 4px 0;
+}
+
+.rankAmount {
+  width: 84px;
+  flex: none;
+  text-align: right;
+  color: var(--ink);
+}
+
+@media (max-width: 600px) {
+  .row {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .rankLabel {
+    flex: 1 1 50%;
+    width: auto;
+  }
+
+  .track {
+    order: 3;
+    flex: 1 1 100%;
+  }
+}
+
+/* SplitBar */
+.split {
+  display: flex;
+  gap: 2px;
+  height: 28px;
+}
+
+.seg {
+  flex-basis: 0;
+  min-width: 0;
+}
+
+/* The hit area is at least 24 px wide even when a part is thin. */
+.seg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  left: 50%;
+  min-width: 24px;
+  width: 100%;
+  transform: translateX(-50%);
+}
+
+.segLeft {
+  border-radius: 4px 0 0 4px;
+}
+
+.segRight {
+  border-radius: 0 4px 4px 0;
+}
+
+.splitKey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.splitKey p {
+  margin: 0;
+}
+
+.splitKey .swatch {
+  margin-right: 6px;
+}
+
+/* DotStrip */
+.dotStrip {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dotRow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dotLabel {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 420px;
+  min-height: 24px;
+  align-content: center;
+  border-radius: var(--rc);
+}
+
+.dots > .dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+/* Tooltip: the figure leads, the label follows. */
+.tip {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 40%);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.tip b {
+  font-family: var(--f-num), monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.tip span {
+  color: var(--muted);
+}
+
+.tipAbove {
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+}

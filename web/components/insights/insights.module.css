@@ -1,0 +1,184 @@
+/* Insights, as in night-insights.html. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* Two cards a row from 980 px (460 px each at least), one under 980. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+
+.grid > * {
+  min-width: 0;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+/* MonthPicker */
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-decoration: none;
+}
+
+.arrow:hover {
+  color: var(--ink);
+  border-color: var(--grey);
+}
+
+.off {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.off:hover {
+  border-color: var(--line);
+}
+
+.month {
+  margin: 0 6px;
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+.state {
+  font-size: 13px;
+  color: var(--muted);
+  margin-left: 6px;
+}
+
+/* Headline */
+.headline {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 940px;
+}
+
+.sentence {
+  margin: 0;
+  font-size: clamp(22px, 3vw, 30px);
+  line-height: 1.3;
+  font-weight: 500;
+}
+
+.sentence b {
+  font-weight: 600;
+}
+
+.paragraph {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* Words beside a chart (under a ChartFrame title, or in a plain card). */
+.note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.body {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.small {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.sub {
+  margin: 16px 0 6px;
+  font-size: 18px;
+}
+
+.picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 36px;
+  padding: 0 8px;
+}
+
+/* A plain card (BiggestTable, a section that failed). */
+.card {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  font-size: 18px;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  --tl: var(--line);
+}
+
+.table thead th {
+  font-family: var(--f-body), sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.table tbody th {
+  font-family: var(--f-body), sans-serif;
+  font-weight: 500;
+}
+
+.colDate {
+  width: 22%;
+}
+
+.colPayee {
+  width: 50%;
+}
+
+.table .amount {
+  width: 28%;
+  text-align: right;
+}
+
+@media (max-width: 600px) {
+  .month {
+    font-size: 24px;
+  }
+}

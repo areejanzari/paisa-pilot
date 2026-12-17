@@ -1,0 +1,279 @@
+/* The Transactions page: filters, the table, and the category dialog. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: 28px;
+}
+
+.filters {
+  padding: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.grow {
+  flex: 1 1 200px;
+}
+
+.field input,
+.field select,
+.picker select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+}
+
+.dayChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  align-self: center;
+}
+
+.dayChip a {
+  text-decoration: none;
+  padding: 0 6px;
+}
+
+.clear {
+  font-size: 14px;
+  align-self: center;
+  color: var(--muted);
+}
+
+.tableCard {
+  padding: 4px 16px;
+  overflow-wrap: anywhere;
+}
+
+.table th,
+.table td {
+  padding: 12px 10px 12px 0;
+  vertical-align: top;
+}
+
+.table thead th {
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.date {
+  white-space: nowrap;
+}
+
+.payee {
+  font-weight: 500;
+}
+
+.account {
+  color: var(--muted);
+}
+
+.amountHead,
+.amount {
+  text-align: right !important;
+  white-space: nowrap;
+  padding-right: 0 !important;
+}
+
+.credit {
+  color: var(--ok-ink);
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hi-ink);
+}
+
+.note {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.lent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.small,
+.ghost {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.ghost {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.small:hover {
+  border-color: var(--muted);
+}
+
+.small:disabled,
+.ghost:disabled,
+.dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.dialog {
+  padding: 22px;
+  max-width: 420px;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.dialogTitle {
+  margin: 0;
+  font-size: 19px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pageLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+/* A phone: each payment becomes one stacked block, so the page never scrolls sideways. */
+@media (max-width: 600px) {
+  .table thead {
+    display: none;
+  }
+
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+    width: 100%;
+  }
+
+  .table tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--tl);
+  }
+
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .table td {
+    border-bottom: 0;
+    padding: 2px 0;
+  }
+
+  .amountHead,
+  .amount {
+    text-align: left !important;
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .field {
+    flex: 1 1 100%;
+  }
+
+  .field input,
+  .field select {
+    width: 100%;
+  }
+}
+
+.fullRow {
+  flex: 1 1 100%;
+}

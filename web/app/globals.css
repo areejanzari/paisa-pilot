@@ -1,0 +1,307 @@
+/* Night shift: the tokens and base classes from docs/dashboard/round2/night-home.html.
+   Dark only. --f-body and --f-num are set by next/font in layout.tsx. */
+
+:root {
+  color-scheme: dark;
+
+  /* surfaces and lines */
+  --bg: #141312;
+  --head-bg: #141312;
+  --surface: #1e1c1a;
+  --sunk: #191816;
+  --line: #2f2c29;
+  --tl: #2f2c29;
+
+  /* text */
+  --ink: #f2eee7;
+  --muted: #a8a29a;
+  --logo-ink: #ffffff;
+
+  /* today, selected, due, good */
+  --today: #ffb224;
+  --today-fill: #2a2216;
+  --sel: #f2eee7;
+  --due-bg: #3b201a;
+  --due-ink: #ff9c86;
+  --ok-bg: #12302c;
+  --ok-ink: #5fd6c8;
+
+  /* chart series (charts only; text is never in these) */
+  --bar: #28b0a4;
+  --bar2: #7f89ec;
+  --ochre: #c98f1e;
+  --hi: #f26a4f;
+  --hi-ink: #ff9c86;
+  --grey: #45413c;
+  --track: #2a2724;
+
+  /* main button and the "until salary" feature block */
+  --btn-bg: #ffb224;
+  --btn-ink: #141312;
+  --feat-bg: #f2eee7;
+  --feat-ink: #141312;
+  --feat-muted: #5e5850;
+  --feat-line: #d6d0c6;
+
+  /* shape */
+  --r: 10px;
+  --rc: 6px;
+  --chip: 6px;
+  --gap: 6px;
+
+  /* type */
+  --f-head: var(--f-body);
+  --hw: 600;
+  --ht: -0.01em;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body), sans-serif;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--hi-ink);
+}
+
+/* One page width for the header row and the page. */
+.wrap {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding-inline: 40px;
+  box-sizing: border-box;
+}
+
+main.wrap {
+  padding-block: 28px 56px;
+}
+
+@media (max-width: 600px) {
+  .wrap {
+    padding-inline: 16px;
+  }
+}
+
+/* Every figure. */
+.n {
+  font-family: var(--f-num), monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Headings. */
+.h {
+  font-family: var(--f-head);
+  font-weight: var(--hw);
+  letter-spacing: var(--ht);
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.btn {
+  font: inherit;
+  font-weight: 600;
+  color: var(--btn-ink);
+  background: var(--btn-bg);
+  border: 0;
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 18px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  transition:
+    transform 0.1s,
+    opacity 0.15s;
+}
+
+.btn:hover {
+  color: var(--btn-ink);
+  opacity: 0.88;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.ib {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 18px;
+}
+
+.tile {
+  transition: transform 0.15s;
+}
+
+.tile:hover {
+  transform: translateY(-2px);
+}
+
+/* Chips: card bills due, salary / on track, regular payments. */
+.chip {
+  align-self: flex-start;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--chip);
+}
+
+.chip.due {
+  color: var(--due-ink);
+  background: var(--due-bg);
+}
+
+.chip.ok {
+  color: var(--ok-ink);
+  background: var(--ok-bg);
+}
+
+.chip.muted {
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.bar {
+  display: block;
+  height: 4px;
+  background: var(--track);
+  border-radius: 2px;
+}
+
+.bar i {
+  display: block;
+  height: 4px;
+  background: var(--bar);
+  border-radius: 2px;
+}
+
+.pay {
+  color: var(--muted);
+}
+
+.warn {
+  color: var(--hi-ink);
+  font-weight: 600;
+}
+
+/* Tables. */
+.t {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: clip;
+  font-size: 14px;
+}
+
+.t th,
+.t td {
+  border-bottom: 1px solid var(--tl);
+  padding: 10px 0;
+  text-align: left;
+}
+
+.t tfoot th,
+.t tfoot td {
+  border-bottom: 0;
+  padding-top: 14px;
+  font-size: 17px;
+}
+
+/* A label, a horizontal bar and a figure on one line. */
+.hb {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.hb .tr {
+  flex: 1;
+  height: 10px;
+  background: var(--track);
+  border-radius: 3px;
+}
+
+.hb .tr i {
+  display: block;
+  height: 10px;
+  background: var(--bar);
+  border-radius: 3px;
+}
+
+@media (max-width: 600px) {
+  .hb {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .hb > span:first-child {
+    flex: 1 1 50%;
+    width: auto !important;
+  }
+
+  .hb > span:last-child {
+    order: 2;
+  }
+
+  .hb .tr {
+    order: 3;
+    flex: 1 1 100%;
+  }
+}
+
+/* One plain line, such as when the server can't be reached. */
+.notice {
+  margin: 0;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font-size: 15px;
+}
+
+/* Nothing to show yet. */
+.empty {
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.empty p {
+  margin: 0;
+  font-size: 17px;
+}
+
+/* Read by screen readers, not shown. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

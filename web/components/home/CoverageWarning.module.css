@@ -1,0 +1,33 @@
+/* A coral-edged line above the calendar when statements are missing. */
+
+.warning {
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--hi);
+  border-radius: var(--r);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.head {
+  margin: 0;
+  font-weight: 600;
+  color: var(--hi-ink);
+}
+
+.list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+}
+
+.warning a {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 600;
+}

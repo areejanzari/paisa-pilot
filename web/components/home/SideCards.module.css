@@ -1,0 +1,136 @@
+/* The tiles of the side column, as the tiles in night-home.html. */
+
+.tile {
+  overflow-wrap: anywhere; /* a long payee name never widens the page on a phone */
+  text-decoration: none;
+  color: var(--ink);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Keeps the words in ink: a whole tile is a link. */
+.tile:hover {
+  color: var(--ink);
+}
+
+.label {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.big {
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.unit {
+  font-size: 15px;
+  font-weight: 500;
+  font-family: var(--f-body), sans-serif;
+}
+
+.text {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Month so far: the fastest category's pace as a coral bar, its usual as a mark on it. */
+.track {
+  position: relative;
+}
+
+/* Beats the teal of .hb .tr i. */
+.tile .track .pace {
+  width: 100%;
+  background: var(--hi);
+}
+
+.usual {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 16px;
+  background: var(--ink);
+}
+
+/* Odd charges. */
+.odd {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.what {
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dismiss {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dismiss:hover {
+  border-color: var(--muted);
+}
+
+.dismiss:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hi-ink);
+}

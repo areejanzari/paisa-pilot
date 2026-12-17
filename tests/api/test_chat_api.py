@@ -123,13 +123,12 @@ def test_question_length_checked(unit_client):
 
 
 @pytest.mark.integration
-def test_answer_with_trace(priya_db):
+def test_answer_without_tool_list(priya_db):
     with app_with(priya_db, Scripted(replies=forecast_answer(priya_db))) as client:
         body = client.post("/chat", json={"question": "Will I run short?"}).json()
 
     assert (body["status"], body["attempts"]) == ("checked", 1)
-    [item] = body["trace"]
-    assert item["tool"] == "insights_forecast" and isinstance(item["preview"], str)
+    assert "trace" not in body  # the tools used stay in Langfuse, not on the page
     assert tokens_today(priya_db, TODAY) == 2200  # both model calls; the hold is settled
     assert no_paise(body)
 
@@ -150,7 +149,6 @@ def test_cap_blocks_without_calling_model(conn):
             "answer": message,
             "status": "limit_reached",
             "attempts": 0,
-            "trace": [],
             "conversation_id": None,  # nothing saved past the limit
             "memory_suggestion": None,
         }
@@ -240,7 +238,6 @@ def test_refused_question_charges_1000(conn):
         "answer": REFUSALS["moving_money"],
         "status": "refused",
         "attempts": 0,
-        "trace": [],
         "memory_suggestion": None,
     }
     assert tokens_today(conn, TODAY) == 1_000
@@ -309,8 +306,8 @@ def test_trace_tags_and_user(priya_db):
 
 def test_privacy_note_copy():
     assert PRIVACY_NOTE == (
-        "Chats are logged to improve answers. Phone numbers, UPI ids and account numbers are "
-        "hidden. Questions and answers are checked by Amazon Web Services for safety."
+        "Chats are logged to improve answers. Phone numbers, UPI ids and account numbers "
+        "are hidden."
     )
 
 

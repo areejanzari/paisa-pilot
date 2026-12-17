@@ -1,0 +1,10 @@
+.age {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.stale {
+  color: var(--due-ink);
+  font-weight: 600;
+}

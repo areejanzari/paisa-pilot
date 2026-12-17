@@ -6,11 +6,12 @@ import re
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from paisa_pilot.api.deps import ConnDep, WriterDep
 from paisa_pilot.insights.paragraph import write_paragraph
 from paisa_pilot.insights.reports import (
+    calendar_of,
     coverage_now,
     emergency_now,
     forecast_now,
@@ -18,6 +19,7 @@ from paisa_pilot.insights.reports import (
     recurring_now,
     spending_now,
     summary_of,
+    trend_of,
 )
 from paisa_pilot.jsonable import as_json
 from paisa_pilot.storage.loans import dismiss
@@ -103,3 +105,17 @@ def get_forecast(conn: ConnDep) -> dict[str, Any]:
     if result is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "no transactions yet")
     return as_json(result)
+
+
+@router.get("/calendar/{month}")
+def get_calendar(month: str, conn: ConnDep) -> dict[str, Any]:
+    first_day = parse_month(month)
+    result = calendar_of(conn, first_day, date.today())
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"no statements cover {month}")
+    return as_json(result)
+
+
+@router.get("/trend")
+def get_trend(conn: ConnDep, months: int = Query(6, ge=1, le=12)) -> dict[str, Any]:
+    return {"months": as_json(trend_of(conn, date.today(), months))}

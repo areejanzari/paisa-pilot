@@ -14,11 +14,14 @@ from paisa_pilot.api import (
     ious,
     loans,
     memory,
+    meta,
     payees,
     preferences,
+    transactions,
     uploads,
 )
 from paisa_pilot.config import get_mode
+from paisa_pilot.tracing import flush_tracer
 
 Mode = Literal["real", "demo"]
 
@@ -26,7 +29,6 @@ Mode = Literal["real", "demo"]
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
-    from paisa_pilot.tracing import flush_tracer  # send any queued traces on shutdown
 
     flush_tracer()
 
@@ -42,6 +44,8 @@ def create_app(mode: Mode | None = None) -> FastAPI:
     app.include_router(payees.router)
     app.include_router(loans.router)
     app.include_router(ious.router)
+    app.include_router(transactions.router)
+    app.include_router(meta.router)
     app.include_router(bills.router)
     app.include_router(chat.router)
     app.include_router(memory.router)

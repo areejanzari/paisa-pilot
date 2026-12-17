@@ -1,0 +1,208 @@
+/* The month grid, as in night-home.html: 6 px between cells, 100 px tall days. */
+
+.scroll {
+  overflow-x: auto;
+  /* The table's outer cell spacing sits outside the column's edges. */
+  margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) 0;
+}
+
+.cal {
+  width: 100%;
+  min-width: calc(640px + 2 * var(--gap));
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: var(--gap);
+}
+
+.wd {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  text-align: left;
+  padding: 0 4px 4px;
+}
+
+.cal td {
+  height: 100px;
+  padding: 0;
+  vertical-align: top;
+}
+
+.c,
+.out {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 100px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+  border-radius: var(--rc);
+}
+
+.c {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.c:hover {
+  border-color: var(--grey);
+}
+
+/* Dashed, so keyboard focus never looks like the picked day's solid outline. */
+.c:focus-visible {
+  outline: 2px dashed var(--today);
+  outline-offset: 2px;
+}
+
+.c b,
+.out b {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.c :global(.chip) {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.out {
+  border: 1px dashed var(--line);
+  opacity: 0.55;
+  color: var(--muted);
+}
+
+.nd {
+  background: var(--sunk);
+  color: var(--muted);
+}
+
+/* Rings. Today and a flag are inset rings; the picked day is an outline outside the cell, so
+   a picked day that is also today or flagged keeps both marks. Today also always says
+   "Today" (or, on a phone, underlines its number), so it is never marked by colour alone. */
+.today {
+  background: var(--today-fill);
+  box-shadow: inset 0 0 0 2px var(--today);
+}
+
+.flag {
+  box-shadow: inset 0 0 0 1px var(--hi);
+}
+
+.today.flag {
+  box-shadow:
+    inset 0 0 0 2px var(--today),
+    inset 0 0 0 3px var(--hi);
+}
+
+.sel {
+  outline: 2px solid var(--sel);
+  outline-offset: 2px;
+}
+
+.todayWord {
+  font-weight: 600;
+}
+
+/* Chips: one under another, as in the mockup. */
+.marks {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* Phone: the month fits the screen, seven equal columns of about 48 px at 390. Each day
+   keeps its number, the spent bar, the today / chosen / flag rings and coloured markers for
+   its chips; amounts and words leave the cell (the button's aria-label and the day panel
+   below still give them). */
+@media (max-width: 600px) {
+  .scroll {
+    --gap: 4px;
+    overflow-x: visible;
+  }
+
+  .cal {
+    min-width: 0;
+  }
+
+  .wd {
+    font-size: 11px;
+    padding: 0 2px 2px;
+  }
+
+  .cal td {
+    height: 52px;
+  }
+
+  .c,
+  .out {
+    min-height: 44px;
+    padding: 5px 4px;
+    gap: 3px;
+  }
+
+  .c b,
+  .out b {
+    font-size: 12px;
+  }
+
+  .amt,
+  .word,
+  .todayWord {
+    display: none;
+  }
+
+  /* No room for the word: today's number is underlined instead. */
+  .todayNum {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  /* The cells are 4 px apart here: the picked day's outline stays in that space. */
+  .sel,
+  .c:focus-visible {
+    outline-offset: 1px;
+  }
+
+  .marks {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+
+  /* A chip becomes a 7 px dot in its own colour: due coral, salary teal, regular grey. */
+  .c .marks :global(.chip) {
+    width: 7px;
+    height: 7px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    line-height: 0;
+    overflow: hidden;
+    color: transparent;
+  }
+
+  .c .marks :global(.chip.due) {
+    background: var(--due-ink);
+  }
+
+  .c .marks :global(.chip.ok) {
+    background: var(--ok-ink);
+  }
+
+  .c .marks :global(.chip.muted) {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--muted);
+  }
+}

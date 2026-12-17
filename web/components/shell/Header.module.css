@@ -1,0 +1,48 @@
+.header {
+  background: var(--head-bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.row {
+  padding-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 32px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.home {
+  display: block;
+  color: inherit;
+}
+
+/* How far the data goes, then the Ask box, at the right end of the row. */
+.end {
+  margin: 0 0 10px auto;
+  flex: 1 1 0; /* stays on the tabs' row while the Ask box can shrink to its least width */
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 20px;
+}
+
+/* On a phone the Ask box takes a full-width row of its own under the tabs, with the data date
+   on the line below it. */
+@media (max-width: 600px) {
+  .end {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    margin-left: 0;
+  }
+
+  .age {
+    order: 2;
+  }
+}

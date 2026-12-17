@@ -2,11 +2,13 @@
 
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
+from decimal import Decimal
 
 from sqlalchemy import Connection, func, select
 
 from paisa_pilot.cardbills.status import BillStatus, Card, bill_statuses
 from paisa_pilot.categoriser import payee_key
+from paisa_pilot.insights.calendar import SETTLED, MonthCalendar, month_calendar
 from paisa_pilot.insights.coverage import AccountCoverage, check_coverage
 from paisa_pilot.insights.data import Period, Txn, month_end, month_start, previous_months
 from paisa_pilot.insights.emergency import EmergencyCover, emergency_cover
@@ -28,13 +30,12 @@ from paisa_pilot.storage.cards import UnreadEmail, list_bills, list_cards, list_
 from paisa_pilot.storage.ious import list_ious, list_repayments
 from paisa_pilot.storage.loans import dismissed_keys, list_loans
 from paisa_pilot.storage.payees import load_names
-from paisa_pilot.storage.preferences import list_budgets, load_settings
+from paisa_pilot.storage.preferences import UserSettings, list_budgets, load_settings
 from paisa_pilot.storage.queries import latest_balances, list_accounts
 from paisa_pilot.storage.schema import ious, statements, transactions
 
 HISTORY_MONTHS = 12  # how far back recurring payments and odd charges look
 BILLS_SHOWN_DAYS = 60  # card bills due this long ago are still shown
-SETTLED = {"paid_seen", "nothing_due"}
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,24 @@ class BillsReport:
     unread: tuple[UnreadEmail, ...]
     cards: tuple[Card, ...]
     data_up_to: date | None  # "no payment seen up to" this date
+
+
+@dataclass(frozen=True)
+class TrendLine:
+    category: str
+    total_paise: int
+
+
+@dataclass(frozen=True)
+class TrendMonth:
+    month: date
+    complete: bool
+    data_to: date
+    income_paise: int
+    spending_paise: int
+    kept_paise: int
+    savings_rate_pct: Decimal | None
+    lines: tuple[TrendLine, ...]  # categories that count as spending, biggest first
 
 
 @dataclass(frozen=True)
@@ -102,6 +121,16 @@ def latest_dates(conn: Connection, coverage: list[AccountCoverage]) -> dict[str,
         a.account: max(a.last_date, covered.get(a.account, a.last_date))
         for a in list_accounts(conn)
     }
+
+
+def data_up_to(settings: UserSettings, latest: dict[str, date]) -> date | None:
+    """Section 7.4: the day the data reaches is the oldest latest day of the liquid accounts
+    (every account when none is set), so a lagging savings account is not hidden by a newer
+    card. None when there is no data."""
+    if not latest:
+        return None
+    chosen = [a for a in settings.liquid_accounts if a in latest] or list(latest)
+    return min(latest[a] for a in chosen)
 
 
 def spending_now(conn: Connection, today: date) -> SpendingMonth | None:
@@ -245,6 +274,65 @@ def forecast_now(conn: Connection, today: date) -> Forecast | None:
         card_bills=bills,
         card_bills_tracked=bool(list_cards(conn)),
     )
+
+
+def calendar_of(conn: Connection, month: date, today: date) -> MonthCalendar | None:
+    """None when no statement covers the month: no data, before the first transaction, or
+    more than a month past where the data ends."""
+    history = _history(conn, today)
+    if history is None:
+        return None
+    history_txns, latest, _ = history
+    settings = load_settings(conn)
+    data_to = data_up_to(settings, latest)
+    if data_to is None:
+        return None
+    first = conn.execute(select(func.min(transactions.c.txn_date))).scalar()
+    next_month = month_end(month_start(data_to)) + timedelta(days=1)
+    if first is None or month < month_start(first) or month > next_month:
+        return None
+    txns = apply_ious(load_txns(conn, month, month_end(month)), *load_ious(conn))
+    forecast = forecast_now(conn, today)
+    return month_calendar(
+        txns,
+        month,
+        data_to,
+        today,
+        settings.count_card_payments,
+        _recent_bills(conn, history_txns, today),
+        find_recurring(history_txns, latest),
+        None if forecast is None else forecast.salary_date,
+    )
+
+
+def trend_of(conn: Connection, today: date, months: int) -> list[TrendMonth]:
+    """The last `months` months up to the current one, oldest first. Months without data
+    are left out."""
+    current = spending_now(conn, today)
+    if current is None:
+        return []
+    result = []
+    for month in [*reversed(previous_months(current.month, months - 1)), current.month]:
+        summary = summary_of(conn, month, today)
+        if summary is None:
+            continue
+        result.append(
+            TrendMonth(
+                month=summary.month,
+                complete=summary.complete,
+                data_to=summary.data_to,
+                income_paise=summary.income_paise,
+                spending_paise=summary.spending_paise,
+                kept_paise=summary.income_paise - summary.spending_paise,
+                savings_rate_pct=summary.savings_rate_pct,
+                lines=tuple(
+                    TrendLine(line.category, line.total_paise)
+                    for line in summary.lines
+                    if line.counted
+                ),
+            )
+        )
+    return result
 
 
 def ious_now(conn: Connection, today: date) -> IousReport:

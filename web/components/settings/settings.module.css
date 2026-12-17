@@ -1,0 +1,222 @@
+/* Settings: accounts and salary, spending alerts, budgets, upload, and what is remembered. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: 28px;
+}
+
+.section {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  scroll-margin-top: 16px;
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 19px;
+}
+
+.intro {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.field input,
+.field select {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  max-width: 100%;
+  width: 100%;
+}
+
+/* A figure field keeps the figures font: the rule above would otherwise win over .n. */
+.field input:global(.n) {
+  font-family: var(--f-num), monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Its hint ("Leave empty to work it out") is words. */
+.field input:global(.n)::placeholder {
+  font-family: var(--f-body), sans-serif;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--hi-ink);
+}
+
+.group {
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  margin: 0;
+  padding: 10px 12px 12px;
+  min-width: 0;
+}
+
+.group legend {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 0 6px;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--btn-bg);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.saved {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ok-ink);
+}
+
+.error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--hi-ink);
+}
+
+.result {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ok-ink);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--tl);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.item:last-child {
+  border-bottom: 0;
+}
+
+.itemText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.addRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.small,
+.ghost {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.ghost {
+  border-color: transparent;
+  color: var(--muted);
+}
+
+.small:hover {
+  border-color: var(--muted);
+}
+
+.small:disabled,
+.ghost:disabled,
+.actions :global(.btn):disabled,
+.addRow :global(.btn):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (max-width: 600px) {
+  .grid,
+  .addRow {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
