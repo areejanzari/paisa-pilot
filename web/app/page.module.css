@@ -1,0 +1,128 @@
+/* Home, as in night-home.html. */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+/* Under 1024 px, one column in page order: calendar, side column (day panel, until salary,
+   odd charges), the four cards. */
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.main,
+.side {
+  min-width: 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 16px;
+}
+
+/* Laptop, as night-home.html: the calendar (652 px at least) left, the 320 px side column
+   right, the four cards in a row under both. */
+@media (min-width: 1024px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-areas:
+      "cal side"
+      "row row";
+    column-gap: 28px;
+  }
+
+  .main {
+    grid-area: cal;
+  }
+
+  .side {
+    grid-area: side;
+  }
+
+  .row {
+    grid-area: row;
+    margin-top: 12px;
+  }
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  text-decoration: none;
+}
+
+.arrow:hover {
+  color: var(--ink);
+  border-color: var(--grey);
+}
+
+.month {
+  margin: 0 6px;
+  font-size: 30px;
+  line-height: 1.1;
+}
+
+.legend {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: center;
+}
+
+.key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spentKey {
+  width: 18px;
+  height: 4px;
+  background: var(--bar);
+  border-radius: 2px;
+}
+
+.dueKey {
+  width: 12px;
+  height: 12px;
+  background: var(--due-bg);
+  border-radius: 3px;
+}
+
+@media (max-width: 600px) {
+  .month {
+    font-size: 24px;
+  }
+}

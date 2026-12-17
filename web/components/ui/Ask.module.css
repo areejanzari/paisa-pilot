@@ -1,0 +1,39 @@
+.ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--due-bg);
+  border-radius: var(--rc);
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ask span {
+  font-size: 14px;
+  color: var(--due-ink);
+}
+
+.ask button {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.ask button:hover {
+  border-color: var(--muted);
+}
+
+.ask button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

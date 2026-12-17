@@ -1,0 +1,275 @@
+/* The Ask box in the header and the chat panel. */
+
+/* ---- The Ask box, as in night-home.html ---- */
+
+.askBox {
+  flex: 0 1 340px;
+  min-width: 220px;
+  margin: 0;
+}
+
+.askField {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  padding: 0 6px 0 12px;
+}
+
+/* The focus ring: the border and a ring just outside it, 2 px in all. */
+.askField:focus-within {
+  border-color: var(--muted);
+  box-shadow: 0 0 0 1px var(--muted);
+}
+
+.askField.invalid {
+  border-color: var(--hi-ink);
+}
+
+.askField.invalid:focus-within {
+  box-shadow: 0 0 0 1px var(--hi-ink);
+}
+
+.askIcon {
+  flex: none;
+  color: var(--muted);
+}
+
+.askInput,
+.followInput {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  padding: 12px 0;
+}
+
+.askInput::placeholder,
+.followInput::placeholder {
+  color: var(--muted);
+}
+
+.askInput:focus,
+.followInput:focus {
+  outline: none; /* the box around it shows the focus */
+}
+
+.boxError {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--hi-ink);
+}
+
+@media (max-width: 600px) {
+  .askBox {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+}
+
+/* ---- The panel ---- */
+
+.panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 50;
+  width: 440px;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgb(0 0 0 / 0.35);
+  animation: slide-in 0.2s ease-out;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .panel {
+    width: 100%;
+    border-left: 0;
+  }
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.title {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+
+.small {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  min-height: 44px;
+  padding: 0 14px;
+  cursor: pointer;
+}
+
+.small:hover {
+  border-color: var(--muted);
+}
+
+.small:disabled,
+.follow :global(.btn):disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.thread {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.question {
+  align-self: flex-end;
+  max-width: 85%;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.answer {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-wrap; /* the answer's own line breaks */
+  overflow-wrap: anywhere;
+}
+
+.working {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.error {
+  margin: 0;
+  font-size: 14px;
+  color: var(--hi-ink);
+}
+
+/* A fact the answer offers to remember. */
+.fact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+
+.factWords {
+  margin: 0;
+  font-size: 14px;
+}
+
+.factLead {
+  color: var(--muted);
+}
+
+.factButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.saved {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ok-ink);
+}
+
+/* The follow-up box at the foot of the panel. */
+.follow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.follow .followInput {
+  background: var(--sunk);
+  border: 1px solid var(--line);
+  border-radius: var(--rc);
+  padding: 11px 12px;
+}
+
+.follow .followInput:focus {
+  border-color: var(--muted);
+}
+
+.follow .boxError {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+/* What happens to a chat, on its own line under the question box. */
+.privacy {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}

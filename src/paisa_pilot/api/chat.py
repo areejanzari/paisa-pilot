@@ -1,4 +1,4 @@
-"""The chat: one question in, a checked answer and the tools it used out.
+"""The chat: one question in, a checked answer out.
 
 A daily token limit (tokens sent and received together) is checked before the model is
 called; past it, nothing is sent to the model that day. One question is also stopped once
@@ -22,7 +22,6 @@ from paisa_pilot.api.deps import ChatModelDep, GatewayDep, GuardDep, TracerDep, 
 from paisa_pilot.chat import ChatReply, chat
 from paisa_pilot.config import get_settings
 from paisa_pilot.guardrails.intent import ModelIntentChecker
-from paisa_pilot.jsonable import as_json
 from paisa_pilot.memory import keep_memory, open_memory
 from paisa_pilot.storage.chat_usage import reserve_question, settle_question
 from paisa_pilot.storage.install import install_id
@@ -40,8 +39,7 @@ HOLD_TOKENS = 10_000
 REFUSED_TOKENS = 1_000
 # Shown under the chat box by the dashboard.
 PRIVACY_NOTE = (
-    "Chats are logged to improve answers. Phone numbers, UPI ids and account numbers are "
-    "hidden. Questions and answers are checked by Amazon Web Services for safety."
+    "Chats are logged to improve answers. Phone numbers, UPI ids and account numbers are hidden."
 )
 
 
@@ -95,7 +93,6 @@ async def post_chat(
             "answer": limit,
             "status": "limit_reached",
             "attempts": 0,
-            "trace": [],
             "conversation_id": body.conversation_id,
             "memory_suggestion": None,
         }
@@ -138,7 +135,6 @@ async def post_chat(
         "answer": reply.answer,
         "status": reply.status,
         "attempts": reply.attempts,
-        "trace": as_json(list(reply.trace)),
         "conversation_id": conversation_id,
         "memory_suggestion": suggestion,
     }

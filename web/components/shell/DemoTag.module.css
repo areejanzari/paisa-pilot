@@ -1,0 +1,9 @@
+.tag {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--today);
+  background: var(--today-fill);
+  border-radius: var(--chip);
+  padding: 3px 8px;
+  white-space: nowrap;
+}
