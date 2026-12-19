@@ -7,11 +7,12 @@ a refused question still costs REFUSED_TOKENS, so refusals can't be sent without
 Every question is traced for the owner when Langfuse is set up.
 
 Memory: the last turns of the conversation (sent back by its id) and the remembered facts
-are loaded before the question, and the turn is saved after it. A daily-limit stop or a
-model error leaves the conversation as it was.
+are loaded before the question, and the turn is saved after it. A fact the answer
+remembered is saved straight away (in the user's own words only) and told in `memory`.
+A daily-limit stop or a model error leaves the conversation as it was.
 """
 
-from dataclasses import asdict
+import logging
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -19,10 +20,11 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from paisa_pilot.api.deps import ChatModelDep, GatewayDep, GuardDep, TracerDep, UsageTxDep
+from paisa_pilot.api.memory import count_usage, notice_json
 from paisa_pilot.chat import ChatReply, chat
 from paisa_pilot.config import get_settings
 from paisa_pilot.guardrails.intent import ModelIntentChecker
-from paisa_pilot.memory import keep_memory, open_memory
+from paisa_pilot.memory import auto_save, keep_memory, open_memory
 from paisa_pilot.storage.chat_usage import reserve_question, settle_question
 from paisa_pilot.storage.install import install_id
 from paisa_pilot.tracing import NO_TRACER
@@ -94,7 +96,7 @@ async def post_chat(
             "status": "limit_reached",
             "attempts": 0,
             "conversation_id": body.conversation_id,
-            "memory_suggestion": None,
+            "memory": None,
         }
 
     try:
@@ -130,11 +132,31 @@ async def post_chat(
             now,
         )
     trace.finish(reply.answer, reply.status, reply.attempts, used_in, used_out)
-    suggestion = None if reply.suggestion is None else asdict(reply.suggestion)
+    notice = None
+    if reply.suggestion is not None:  # only on a checked answer
+        try:  # the answer is already paid for and stored: a saving error must not lose it
+            with usage_tx() as conn:
+                notice = await auto_save(
+                    conn,
+                    me,
+                    reply.suggestion,
+                    question,
+                    memory.facts,
+                    now,
+                    guard=guard,
+                    intent=ModelIntentChecker(model) if guard is not None else None,
+                    tracer=tracer,
+                    trace_user=user_id,
+                    tags=[mode, "memory"],
+                    record_usage=lambda i, o: count_usage(usage_tx, i, o),
+                )
+        except Exception:
+            logging.getLogger(__name__).exception("saving a fact failed")
+            notice = None
     return {
         "answer": reply.answer,
         "status": reply.status,
         "attempts": reply.attempts,
         "conversation_id": conversation_id,
-        "memory_suggestion": suggestion,
+        "memory": notice_json(notice),
     }

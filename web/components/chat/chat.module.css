@@ -206,7 +206,7 @@
   color: var(--hi-ink);
 }
 
-/* A fact the answer offers to remember. */
+/* What the answer remembered, with Undo. */
 .fact {
   display: flex;
   flex-direction: column;

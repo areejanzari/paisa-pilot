@@ -404,11 +404,26 @@ export type UserSettings = {
 export type Budgets = Record<string, Rupees>;
 
 // ---- GET /memory/facts ----
-export type Fact = { id: number; subject: string; text: string; last_used: IsoDate };
+export type Fact = {
+  id: number;
+  subject: string;
+  text: string;
+  told_on: IsoDate;
+  last_used: IsoDate;
+};
 
 // ---- POST /chat ----
-/** memory.py Suggestion: a fact the answer offers to remember. */
-export type MemorySuggestion = { text: string; subject: string; replaces: number | null };
+/** A fact the answer remembered (api/memory.py shown). */
+export type RememberedFact = Fact;
+
+/** memory.py MemoryNotice: what happened to a fact the answer remembered. */
+export type MemoryNotice = {
+  kind: "remembered" | "updated" | "not_remembered";
+  fact: RememberedFact | null;
+  /** The fact an update replaced, sent back by Undo. */
+  previous: { subject: string; text: string; told_on: IsoDate } | null;
+  reason: string | null;
+};
 
 /** The /chat reply, built from chat.py ChatReply. */
 export type ChatReply = {
@@ -416,5 +431,5 @@ export type ChatReply = {
   status: "checked" | "unverified" | "failed" | "refused" | "unavailable" | "limit_reached";
   attempts: number;
   conversation_id: string | null;
-  memory_suggestion: MemorySuggestion | null;
+  memory: MemoryNotice | null;
 };

@@ -21,6 +21,7 @@ from paisa_pilot.memory import (
     Suggestion,
     earlier_messages,
     earlier_sources,
+    fact_sources,
     memory_note,
     remember_tool,
 )
@@ -167,7 +168,12 @@ async def _answer(
     trace: QuestionTrace,
     memory: MemoryContext,
 ) -> ChatReply:
-    seen = [question, today.isoformat(), *earlier_sources(memory.turns)]
+    seen = [
+        question,
+        today.isoformat(),
+        *earlier_sources(memory.turns),
+        *fact_sources(memory.facts),
+    ]
     suggestions: list[Suggestion] = []
     tools = [calculator_tool(seen), remember_tool(suggestions)]
     note = memory_note(memory.facts)

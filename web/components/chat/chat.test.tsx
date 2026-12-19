@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useRef, useState, type ReactNode } from "react";
 import { LoanList } from "@/components/loans/LoanList";
@@ -30,7 +30,7 @@ const REPLY: ChatReply = {
   status: "checked",
   attempts: 1,
   conversation_id: "c-1",
-  memory_suggestion: null,
+  memory: null,
 };
 
 const fetchMock = vi.fn();
@@ -114,26 +114,6 @@ describe("chat panel", () => {
     expect(notice).toHaveClass("notice");
     expect(notice).toHaveAttribute("role", "status");
     expect(screen.queryByText(/Tools used/)).not.toBeInTheDocument();
-  });
-
-  it("test save fact posts and hides suggestion", async () => {
-    const suggestion = { text: "Rent is paid on the fifth", subject: "rent", replaces: null };
-    fetchMock
-      .mockResolvedValueOnce(reply(200, { ...REPLY, memory_suggestion: suggestion }))
-      .mockResolvedValueOnce(
-        reply(201, { id: 9, subject: "rent", text: suggestion.text, last_used: "2026-12-14" }),
-      );
-    setup();
-    askFromBox("When is my rent paid?");
-    expect(await screen.findByText(suggestion.text)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save it" }));
-    await waitFor(() => expect(screen.queryByText(suggestion.text)).not.toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Save it" })).not.toBeInTheDocument();
-    expect(screen.getByText("Saved to what I remember.")).toBeInTheDocument();
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/memory/facts");
-    expect(fetchMock.mock.calls[1][1].method).toBe("POST");
-    expect(sent(1)).toEqual(suggestion);
-    expect(router.refresh).toHaveBeenCalled(); // Settings lists what is remembered
   });
 
   it("test escape closes and returns focus", async () => {
@@ -298,73 +278,12 @@ describe("chat panel: more", () => {
     expect(answer.closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
   });
 
-  it("No thanks hides the suggestion without saving", async () => {
-    const suggestion = { text: "Rent is paid on the fifth", subject: "rent", replaces: null };
-    fetchMock.mockResolvedValueOnce(reply(200, { ...REPLY, memory_suggestion: suggestion }));
-    setup();
-    askFromBox("When is my rent paid?");
-    await screen.findByText(suggestion.text);
-    fireEvent.click(screen.getByRole("button", { name: "No thanks" }));
-    expect(screen.queryByText(suggestion.text)).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows why a fact wasn't saved and keeps the suggestion", async () => {
-    const suggestion = { text: "Rent is paid on the fifth", subject: "rent", replaces: 4 };
-    fetchMock
-      .mockResolvedValueOnce(reply(200, { ...REPLY, memory_suggestion: suggestion }))
-      .mockResolvedValueOnce(reply(422, { detail: "A fact can't contain numbers." }));
-    setup();
-    askFromBox("When is my rent paid?");
-    await screen.findByText(suggestion.text);
-    fireEvent.click(screen.getByRole("button", { name: "Save it" }));
-    expect(await screen.findByText("A fact can't contain numbers.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save it" })).toHaveFocus();
-    expect(screen.getByText(suggestion.text)).toBeInTheDocument();
-    expect(sent(1)).toEqual(suggestion);
-    expect(router.refresh).not.toHaveBeenCalled();
-  });
 });
 
 describe("chat panel: focus and Escape (fix round 1)", () => {
-  const suggestion = { text: "Rent is paid on the fifth", subject: "rent", replaces: null };
-
   function followUp(): HTMLElement {
     return screen.getByRole("textbox", { name: "Ask another question" });
   }
-
-  it("No thanks puts the focus in the question box, and Escape still closes", async () => {
-    fetchMock.mockResolvedValueOnce(reply(200, { ...REPLY, memory_suggestion: suggestion }));
-    setup();
-    askFromBox("When is my rent paid?");
-    await screen.findByText(suggestion.text);
-    const noThanks = screen.getByRole("button", { name: "No thanks" });
-    noThanks.focus();
-    fireEvent.click(noThanks);
-    expect(followUp()).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(askBox()).toHaveFocus();
-  });
-
-  it("Save it puts the focus in the question box once saved, and Escape still closes", async () => {
-    fetchMock
-      .mockResolvedValueOnce(reply(200, { ...REPLY, memory_suggestion: suggestion }))
-      .mockResolvedValueOnce(
-        reply(201, { id: 9, subject: "rent", text: suggestion.text, last_used: "2026-12-14" }),
-      );
-    setup();
-    askFromBox("When is my rent paid?");
-    await screen.findByText(suggestion.text);
-    const save = screen.getByRole("button", { name: "Save it" });
-    save.focus();
-    fireEvent.click(save);
-    await screen.findByText("Saved to what I remember.");
-    expect(followUp()).toHaveFocus();
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(askBox()).toHaveFocus();
-  });
 
   it("keeps the focus in the panel after the Ask button is pressed", async () => {
     fetchMock
@@ -547,5 +466,87 @@ describe("the Ask box", () => {
     const layout = readFileSync(join(root, "app", "layout.tsx"), "utf8");
     expect(layout.match(/<ChatPanel\b/g)).toHaveLength(1);
     expect(layout.match(/<ChatProvider\b/g)).toHaveLength(1);
+  });
+});
+
+describe("chat panel: what the answer remembered", () => {
+  const fact = {
+    id: 9,
+    subject: "rent",
+    text: "rent goes up to ₹30,000 from January",
+    told_on: "2026-12-19",
+    last_used: "2026-12-19",
+  };
+  const remembered = { kind: "remembered", fact, previous: null, reason: null } as const;
+
+  it("tells the user what was remembered and refreshes Settings", async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { ...REPLY, memory: remembered }));
+    setup();
+    askFromBox("my rent goes up to ₹30,000 from January");
+    expect(
+      await screen.findByText("Remembered: rent goes up to ₹30,000 from January (19-12-2026)."),
+    ).toBeInTheDocument();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("Undo removes it and says so", async () => {
+    fetchMock
+      .mockResolvedValueOnce(reply(200, { ...REPLY, memory: remembered }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    setup();
+    askFromBox("my rent goes up to ₹30,000 from January");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("Undone.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/memory/facts/9/undo");
+    expect(fetchMock.mock.calls[1][1].method).toBe("POST");
+    expect(sent(1)).toEqual({});
+    expect(screen.getByRole("textbox", { name: "Ask another question" })).toHaveFocus();
+  });
+
+  it("Undo of an update sends the old fact back", async () => {
+    const previous = { subject: "rent", text: "rent is ₹25,000", told_on: "2026-12-12" };
+    const updated = { kind: "updated", fact, previous, reason: null } as const;
+    fetchMock
+      .mockResolvedValueOnce(reply(200, { ...REPLY, memory: updated }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    setup();
+    askFromBox("yes, update it");
+    expect(
+      await screen.findByText(
+        "Updated: rent goes up to ₹30,000 from January (19-12-2026), was rent is ₹25,000 (12-12-2026).",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText("Undone.");
+    expect(sent(1)).toEqual({ previous });
+  });
+
+  it("says why a fact was not remembered, with no Undo", async () => {
+    const refused = {
+      kind: "not_remembered",
+      fact: null,
+      previous: null,
+      reason: "Facts can't hold card, phone or account numbers.",
+    } as const;
+    fetchMock.mockResolvedValueOnce(reply(200, { ...REPLY, memory: refused }));
+    setup();
+    askFromBox("Rahul is on 9876543210");
+    expect(
+      await screen.findByText(
+        "Not remembered: Facts can't hold card, phone or account numbers.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
+  it("keeps Undo and shows the error when it fails", async () => {
+    fetchMock
+      .mockResolvedValueOnce(reply(200, { ...REPLY, memory: remembered }))
+      .mockResolvedValueOnce(reply(404, { detail: "no such fact" }));
+    setup();
+    askFromBox("my rent goes up to ₹30,000 from January");
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("no such fact")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 });

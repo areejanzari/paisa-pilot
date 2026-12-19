@@ -97,6 +97,13 @@ async def test_todays_date_is_in_the_instructions():
     assert system.content == INSTRUCTIONS.format(today="2026-12-10")
 
 
+def test_instructions_explain_masking_and_remembered_amounts():
+    assert "hidden for privacy" in INSTRUCTIONS
+    assert "separated by commas" in INSTRUCTIONS
+    assert "you told me on" in INSTRUCTIONS
+    assert INSTRUCTIONS.rstrip().endswith("Today is {today}.")
+
+
 async def test_an_answer_in_content_blocks_comes_out_as_plain_text():
     # Some models reply with a list of blocks (text plus metadata) instead of a string.
     blocks = [{"type": "text", "text": "Hello.", "annotations": [], "id": "msg-1"}]

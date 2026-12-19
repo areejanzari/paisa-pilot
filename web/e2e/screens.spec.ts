@@ -24,7 +24,7 @@ const CHAT_REPLY = {
   status: "checked",
   attempts: 1,
   conversation_id: "e2e-conversation",
-  memory_suggestion: null,
+  memory: null,
 };
 
 /** Lets reads through, answers the chat and memory writes with canned replies, and stops any
