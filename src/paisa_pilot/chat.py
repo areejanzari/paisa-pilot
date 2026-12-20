@@ -52,19 +52,19 @@ def retry_note(problem: str) -> str:
 class TraceItem:
     tool: str
     arguments: dict[str, Any]
-    preview: str  
+    preview: str
 
 
 @dataclass(frozen=True)
 class ChatReply:
     answer: str
-    status: str  
+    status: str
     attempts: int
     trace: tuple[TraceItem, ...]
     input_tokens: int
     output_tokens: int
-    suggestion: Suggestion | None = None  
-    quoted_dates: tuple[date, ...] = field(default=())  
+    suggestion: Suggestion | None = None
+    quoted_dates: tuple[date, ...] = field(default=())
 
 
 class CalculatorArgs(BaseModel):

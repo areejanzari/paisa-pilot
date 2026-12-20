@@ -78,7 +78,7 @@ class Answer:
     tool_calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
 
 
-MAX_STEPS = 20  
+MAX_STEPS = 20
 
 
 class TooManySteps(Exception):
@@ -142,7 +142,7 @@ async def run_agent(
     callbacks: list[Any] | None = None,
     memory_note: str = "",
 ) -> list[BaseMessage]:
-    
+
     async with Client(gateway) as client:
         tools = gateway_tools(client, await client.list_tools(), seen) + list(extra_tools)
         agent = create_agent(
