@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 from paisa_pilot.demo.seed import wipe
 from paisa_pilot.storage.facts import (
     FACT_BUDGET,
+    IDENTIFIER_REFUSAL,
     Fact,
     FactError,
     clean_fact,
@@ -27,10 +28,39 @@ def fact(uses=0, days_ago=0):
     return Fact(1, "Rahul", "Rahul is my brother", when, when, uses)
 
 
-@pytest.mark.parametrize("text", ["Rahul owes me 500", "call 9876543210"])
-def test_clean_fact_rejects_digits(text):
-    with pytest.raises(FactError, match="numbers"):
+@pytest.mark.parametrize(
+    "text",
+    [
+        "call him on 9876543210",
+        "call him on 98765 43210",
+        "his UPI is rahul@okaxis",
+        "his card is 3782 822463 10005",
+        "account 123456789012",
+        "Rahul is on XXXXXX3210",  # already hidden: the model saw the question masked
+        "his UPI is ra***@okaxis",
+    ],
+)
+def test_clean_fact_refuses_identifiers(text):
+    with pytest.raises(FactError) as refused:
         clean_fact(text, "Rahul")
+    assert str(refused.value) == IDENTIFIER_REFUSAL
+
+
+def test_clean_fact_refuses_identifier_in_subject():
+    with pytest.raises(FactError, match="card, phone or account"):
+        clean_fact("my account", "123456789012")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["rent goes up to ₹30,000 from January", "Rahul owes me 500", "saving fifty thousand"],
+)
+def test_clean_fact_keeps_amounts(text):
+    assert clean_fact(text, "rent") == (text, "rent")
+
+
+def test_told_on_is_the_day_saved():
+    assert fact().told_on == NOW.date()
 
 
 def test_clean_fact_limits():
@@ -40,15 +70,10 @@ def test_clean_fact_limits():
         clean_fact("Rahul is my brother", "a" * 41)
     with pytest.raises(FactError):
         clean_fact("  ", "Rahul")
-    with pytest.raises(FactError, match="numbers"):
-        clean_fact("Rahul is my brother", "Rahul2")
 
 
-def test_clean_fact_masks_and_strips():
-    assert clean_fact("  my UPI is rahul@okaxis ", " Rahul ") == (
-        "my UPI is ra***@okaxis",
-        "Rahul",
-    )
+def test_clean_fact_strips():
+    assert clean_fact("  Rahul is my brother ", " Rahul ") == ("Rahul is my brother", "Rahul")
 
 
 def test_score_halves_every_90_days():

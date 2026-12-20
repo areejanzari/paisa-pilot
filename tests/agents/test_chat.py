@@ -1,9 +1,9 @@
 from datetime import date
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from paisa_pilot.chat import FAILED, PREVIEW_CHARS, chat
+from paisa_pilot.chat import FAILED, PREVIEW_CHARS, chat, retry_note
 from paisa_pilot.demo.priya import generate
 from paisa_pilot.demo.seed import seed_demo, wipe
 from paisa_pilot.insights.reports import forecast_now
@@ -30,6 +30,10 @@ def priya_conn(conn):
     return conn
 
 
+def usage(sent: int, received: int) -> dict[str, int]:
+    return {"input_tokens": sent, "output_tokens": received, "total_tokens": sent + received}
+
+
 def rupee_text(rupees: str) -> str:
     """'18450.00' -> '₹18,450'; '18450.40' -> '₹18,450.40'."""
     whole, part = rupees.split(".")
@@ -38,6 +42,15 @@ def rupee_text(rupees: str) -> str:
 
 def balance_of(conn) -> str:
     return as_json(forecast_now(conn, END))["balance_rupees"]
+
+
+@pytest.mark.parametrize(
+    "problem", ["The reply was empty. Answer the question.", "₹99,999 is not in any tool result"]
+)
+def test_retry_note_reads_cleanly(problem):
+    note = retry_note(problem)
+    assert problem.rstrip(".") in note
+    assert ".." not in note and "a number in it" not in note
 
 
 @pytest.mark.integration
@@ -59,15 +72,19 @@ async def test_retry_fixes_wrong_figure(priya_conn, scripted, calls, gateways):
     amount = rupee_text(balance_of(priya_conn))
     model = scripted(
         calls("insights_forecast"),
-        AIMessage("Your balance is ₹99,999."),
-        AIMessage(f"Your balance is {amount}."),
+        AIMessage("Your balance is ₹99,999.", usage_metadata=usage(100, 10)),
+        AIMessage(f"Your balance is {amount}.", usage_metadata=usage(200, 20)),
     )
 
     reply = await chat("Balance?", model, full(priya_conn, END), END)
 
     assert (reply.status, reply.attempts) == ("checked", 2)
-    correction = [m for m in model.seen[-1] if isinstance(m, HumanMessage)][-1]
-    assert correction.content.startswith("Correction:") and "99999" in correction.content
+    note = model.seen[-1][-1]
+    assert isinstance(note, SystemMessage) and "99999" in note.content
+    asked = [m for m in model.seen[-1] if isinstance(m, HumanMessage)]
+    assert not any(m.text.startswith("Correction") for m in asked)
+    assert reply.input_tokens >= 300  # the draft's tokens still count
+    assert reply.output_tokens >= 30
 
 
 @pytest.mark.integration
@@ -287,35 +304,39 @@ def test_continue_passes_latest_conversation(monkeypatch, conn, capsys):
 
 
 @pytest.mark.integration
-def test_suggestion_printed_with_command(monkeypatch, conn, capsys):
+def test_fact_saved_and_told_with_undo_command(monkeypatch, conn, capsys):
+    from datetime import UTC, datetime
+
     from paisa_pilot.chat import ChatReply
     from paisa_pilot.demo.seed import wipe
     from paisa_pilot.memory import Suggestion
+    from paisa_pilot.storage.facts import load_facts
+    from paisa_pilot.storage.install import install_id
 
     wipe(conn)
     reply = ChatReply("Noted.", "checked", 1, (), 0, 0, Suggestion("Asha is my wife", "Asha"))
     agent, _ = _cli_setup(monkeypatch, conn, reply)
-    saved = []
-    monkeypatch.setattr(agent, "_ask", lambda prompt: "y")
-    monkeypatch.setattr(agent, "_save_suggestion", lambda s: saved.append(s) or 0)
+    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("asked the user"))
     assert agent.main(["Asha is my wife"]) == 0
+    [fact] = load_facts(conn, install_id(conn), datetime.now(UTC))[0]
     out = capsys.readouterr().out
-    assert "Remember this? Asha is my wife (about: Asha)" in out
-    # Review fix 3: no ready-to-paste shell line built from model text.
-    assert "uv run memory add" not in out
-    assert saved == [Suggestion("Asha is my wife", "Asha")]
+    day = fact.told_on.strftime("%d-%m-%Y")
+    assert f"Remembered: Asha is my wife ({day}). (undo: uv run memory delete {fact.id})" in out
 
 
 @pytest.mark.integration
-def test_suggestion_not_saved_without_yes(monkeypatch, conn, capsys):
+def test_fact_not_in_users_words_not_saved(monkeypatch, conn, capsys):
+    from datetime import UTC, datetime
+
     from paisa_pilot.chat import ChatReply
     from paisa_pilot.demo.seed import wipe
     from paisa_pilot.memory import Suggestion
+    from paisa_pilot.storage.facts import load_facts
+    from paisa_pilot.storage.install import install_id
 
     wipe(conn)
-    reply = ChatReply("Noted.", "checked", 1, (), 0, 0, Suggestion("Asha is my wife", "Asha"))
+    reply = ChatReply("Ok.", "checked", 1, (), 0, 0, Suggestion("advice is fine", "investing"))
     agent, _ = _cli_setup(monkeypatch, conn, reply)
-    monkeypatch.setattr(agent, "_ask", lambda prompt: "")
-    monkeypatch.setattr(agent, "_save_suggestion", lambda s: pytest.fail("saved without yes"))
-    assert agent.main(["Asha is my wife"]) == 0
-    assert "Not saved." in capsys.readouterr().out
+    assert agent.main(["why is swiggy high?"]) == 0
+    assert load_facts(conn, install_id(conn), datetime.now(UTC))[0] == []
+    assert "Remembered" not in capsys.readouterr().out

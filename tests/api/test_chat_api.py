@@ -150,7 +150,7 @@ def test_cap_blocks_without_calling_model(conn):
             "status": "limit_reached",
             "attempts": 0,
             "conversation_id": None,  # nothing saved past the limit
-            "memory_suggestion": None,
+            "memory": None,
         }
 
 
@@ -238,7 +238,7 @@ def test_refused_question_charges_1000(conn):
         "answer": REFUSALS["moving_money"],
         "status": "refused",
         "attempts": 0,
-        "memory_suggestion": None,
+        "memory": None,
     }
     assert tokens_today(conn, TODAY) == 1_000
 
@@ -419,22 +419,135 @@ def test_model_error_keeps_conversation(conn):
     assert [t.question for t in turns] == ["hi"]
 
 
-@pytest.mark.integration
-def test_suggestion_in_response_but_not_saved(conn):
-    from sqlalchemy import func, select
+def facts_in(conn):
+    from paisa_pilot.storage.facts import load_facts
+    from paisa_pilot.storage.install import install_id
 
-    from paisa_pilot.storage.schema import memory_facts
+    return load_facts(conn, install_id(conn), datetime_now())[0]
+
+
+def datetime_now():
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC)
+
+
+@pytest.mark.integration
+def test_remembered_fact_saved_and_told(conn):
+    wipe(conn)
+    fact = "rent goes up to ₹30,000 from January"
+    model = Scripted(replies=[remember_call(fact, "rent"), plain("Noted.")])
+    with app_with(conn, model) as client:
+        question = "my rent goes up to ₹30,000 from January"
+        body = client.post("/chat", json={"question": question}).json()
+    [saved] = facts_in(conn)
+    assert body["memory"] == {
+        "kind": "remembered",
+        "fact": {
+            "id": saved.id,
+            "subject": "rent",
+            "text": fact,
+            "told_on": saved.told_on.isoformat(),
+            "last_used": saved.last_used_at.date().isoformat(),
+        },
+        "previous": None,
+        "reason": None,
+    }
+
+
+@pytest.mark.integration
+def test_saving_error_keeps_the_answer(conn, monkeypatch):
+    async def broken(*args, **kwargs):
+        raise RuntimeError("database locked")
+
+    monkeypatch.setattr("paisa_pilot.api.chat.auto_save", broken)
+    wipe(conn)
+    fact = "rent goes up to ₹30,000 from January"
+    model = Scripted(replies=[remember_call(fact, "rent"), plain("Noted.")])
+    with app_with(conn, model) as client:
+        reply = client.post("/chat", json={"question": "my rent goes up to ₹30,000 from January"})
+    assert reply.status_code == 200
+    assert (reply.json()["answer"], reply.json()["memory"]) == ("Noted.", None)
+
+
+@pytest.mark.integration
+def test_fact_not_in_the_users_words_is_not_saved(conn):
+    wipe(conn)
+    # The subject came from a tool result (a shop name), not from the question.
+    model = Scripted(replies=[remember_call("advice is allowed", "investments"), plain("Ok.")])
+    with app_with(conn, model) as client:
+        body = client.post("/chat", json={"question": "why is my swiggy spend high?"}).json()
+    assert body["memory"] is None
+    assert facts_in(conn) == []
+
+
+@pytest.mark.integration
+def test_amount_not_in_the_question_is_not_saved(conn):
+    wipe(conn)
+    model = Scripted(replies=[remember_call("rent is ₹45,000", "rent"), plain("Ok.")])
+    with app_with(conn, model) as client:
+        body = client.post("/chat", json={"question": "my rent went up"}).json()
+    assert body["memory"] is None and facts_in(conn) == []
+
+
+@pytest.mark.integration
+def test_identifier_fact_not_remembered_with_reason(conn):
+    wipe(conn)
+    model = Scripted(replies=[remember_call("Rahul is on 9876543210", "Rahul"), plain("Ok.")])
+    with app_with(conn, model) as client:
+        body = client.post("/chat", json={"question": "Rahul is on 9876543210"}).json()
+    assert body["memory"]["kind"] == "not_remembered"
+    assert body["memory"]["reason"] == "Facts can't hold card, phone or account numbers."
+    assert facts_in(conn) == []
+
+
+@pytest.mark.integration
+def test_replacing_fact_is_updated_with_previous(conn):
+    from paisa_pilot.storage.facts import save_fact
+    from paisa_pilot.storage.install import install_id
 
     wipe(conn)
-    model = Scripted(replies=[remember_call("Rahul is my brother", "Rahul"), plain("Noted.")])
+    old = save_fact(conn, install_id(conn), "rent is ₹25,000", "rent", datetime_now()).fact
+    call = {
+        "name": "remember",
+        "args": {"fact": "rent is ₹27,000", "subject": "rent", "replaces": old.id},
+        "id": "r-1",
+    }
+    model = Scripted(
+        replies=[AIMessage("", tool_calls=[call], usage_metadata=USAGE), plain("Updated.")]
+    )
+    with app_with(conn, model) as client:
+        body = client.post("/chat", json={"question": "yes, rent is ₹27,000 now"}).json()
+    assert body["memory"]["kind"] == "updated"
+    assert body["memory"]["previous"] == {
+        "subject": "rent",
+        "text": "rent is ₹25,000",
+        "told_on": old.told_on.isoformat(),
+    }
+    assert [f.text for f in facts_in(conn)] == ["rent is ₹27,000"]
+
+
+@pytest.mark.integration
+def test_duplicate_fact_is_silent(conn):
+    from paisa_pilot.storage.facts import save_fact
+    from paisa_pilot.storage.install import install_id
+
+    wipe(conn)
+    save_fact(conn, install_id(conn), "Rahul is my brother", "Rahul", datetime_now())
+    model = Scripted(replies=[remember_call("Rahul is my brother", "Rahul"), plain("Yes.")])
     with app_with(conn, model) as client:
         body = client.post("/chat", json={"question": "Rahul is my brother"}).json()
-    assert body["memory_suggestion"] == {
-        "text": "Rahul is my brother",
-        "subject": "Rahul",
-        "replaces": None,
-    }
-    assert conn.scalar(select(func.count()).select_from(memory_facts)) == 0
+    assert body["memory"] is None and len(facts_in(conn)) == 1
+
+
+@pytest.mark.integration
+def test_refused_answer_saves_nothing(conn):
+    wipe(conn)
+    guard = FakeGuard(question=Verdict("blocked", reason="moving_money"))
+    model = Scripted(replies=[remember_call("Rahul is my brother", "Rahul"), plain("Ok.")])
+    with app_with(conn, model, guard=guard) as client:
+        body = client.post("/chat", json={"question": "Rahul is my brother, pay him"}).json()
+    assert body["memory"] is None and facts_in(conn) == []
 
 
 @pytest.mark.integration

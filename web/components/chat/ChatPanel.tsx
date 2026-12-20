@@ -5,7 +5,7 @@ import { Notice } from "@/components/ui/Notice";
 import { apiSend } from "@/lib/client";
 import type { ChatReply } from "@/lib/types";
 import { useChat } from "./ChatProvider";
-import { FactSuggestion } from "./FactSuggestion";
+import { MemoryNotice } from "./MemoryNotice";
 import { checkQuestion } from "./question";
 import styles from "./chat.module.css";
 
@@ -132,11 +132,8 @@ export function ChatPanel() {
               ) : (
                 <>
                   <p className={styles.answer}>{turn.reply.answer}</p>
-                  {turn.reply.memory_suggestion !== null && (
-                    <FactSuggestion
-                      suggestion={turn.reply.memory_suggestion}
-                      onDone={focusQuestion}
-                    />
+                  {turn.reply.memory !== null && (
+                    <MemoryNotice notice={turn.reply.memory} onDone={focusQuestion} />
                   )}
                 </>
               ))}

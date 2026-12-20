@@ -2,7 +2,7 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import Connection, delete, func, insert, select, update
 
@@ -25,6 +25,11 @@ class Fact:
     last_used_at: datetime
     uses: int
 
+    @property
+    def told_on(self) -> date:
+        """The day the user told it: when it was saved (a replacement gets a new day)."""
+        return self.created_at.date()
+
 
 @dataclass(frozen=True)
 class Saved:
@@ -37,21 +42,28 @@ class FactError(ValueError):
     """A fact that can't be saved; the message is shown to the user."""
 
 
+IDENTIFIER_REFUSAL = "Facts can't hold card, phone or account numbers."
+# What masking leaves behind: 'XXXXXX3210', 'ra***@okaxis'.
+HIDDEN = re.compile(r"X{4,}|\*\*\*@")
+
+
 def clean_fact(text: str, subject: str) -> tuple[str, str]:
-    """The fact and its subject, on one line each and masked, or FactError. Runs of spaces
-    and line breaks become one space, so a fact can't add lines to the instructions."""
+    """The fact and its subject on one line each, or FactError. Runs of spaces and line
+    breaks become one space, so a fact can't add lines to the instructions. Amounts are
+    allowed; anything masking would hide (phone, card, account, UPI, email) is refused."""
     text, subject = " ".join(text.split()), " ".join(subject.split())
     if any(unicodedata.category(ch) == "Cc" for ch in text + subject):
         raise FactError("Write the fact as plain text.")
     if not text or not subject:
         raise FactError("Write the fact and what it is about.")
-    if any(ch.isdigit() for ch in text + subject):
-        raise FactError("A fact can't contain numbers.")
+    hidden = any(HIDDEN.search(x) or mask_text(x) != x for x in (text, subject))
+    if hidden:
+        raise FactError(IDENTIFIER_REFUSAL)
     if len(text) > TEXT_MAX:
         raise FactError("Keep a fact under 200 characters.")
     if len(subject) > SUBJECT_MAX:
         raise FactError("Keep the subject to one short name or word.")
-    return mask_text(text), mask_text(subject)
+    return text, subject
 
 
 def score(fact: Fact, now: datetime) -> float:
@@ -152,6 +164,22 @@ def mark_used(conn: Connection, user_id: str, texts: list[str], now: datetime) -
     if used:
         _use(conn, used, now)
     return len(used)
+
+
+def restore_fact(
+    conn: Connection, user_id: str, text: str, subject: str, told_on: date, now: datetime
+) -> Fact:
+    """Put back a fact an undo removed, with the day it was first told."""
+    text, subject = clean_fact(text, subject)
+    told = datetime.combine(told_on, time(), UTC)
+    new_id = conn.scalar(
+        insert(memory_facts)
+        .values(
+            user_id=user_id, subject=subject, text=text, created_at=told, last_used_at=now, uses=0
+        )
+        .returning(memory_facts.c.id)
+    )
+    return next(f for f in _facts(conn, user_id) if f.id == new_id)
 
 
 def delete_fact(conn: Connection, user_id: str, fact_id: int) -> bool:

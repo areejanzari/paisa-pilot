@@ -51,3 +51,8 @@ export function formatInstantDay(iso: string): string {
   const p = Object.fromEntries(INDIA_DAY.formatToParts(when).map((x) => [x.type, x.value]));
   return formatDay(`${p.year}-${p.month}-${p.day}`);
 }
+
+/** "19-12-2026" from "2026-12-19": the day a remembered fact was told. */
+export function toldDay(iso: string): string {
+  return iso.split("-").reverse().join("-");
+}

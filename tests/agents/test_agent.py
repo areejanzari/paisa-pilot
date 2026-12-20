@@ -97,6 +97,13 @@ async def test_todays_date_is_in_the_instructions():
     assert system.content == INSTRUCTIONS.format(today="2026-12-10")
 
 
+def test_instructions_explain_masking_and_remembered_amounts():
+    assert "hidden for privacy" in INSTRUCTIONS
+    assert "separated by commas" in INSTRUCTIONS
+    assert "you told me on" in INSTRUCTIONS
+    assert INSTRUCTIONS.rstrip().endswith("Today is {today}.")
+
+
 async def test_an_answer_in_content_blocks_comes_out_as_plain_text():
     # Some models reply with a list of blocks (text plus metadata) instead of a string.
     blocks = [{"type": "text", "text": "Hello.", "annotations": [], "id": "msg-1"}]
@@ -148,5 +155,51 @@ async def test_a_tool_error_goes_back_to_the_model_instead_of_crashing(conn):
 
 
 def test_instructions_refuse_and_prefer_insights():
-    for phrase in ("insights_", "₹", "lakh", "count", "calculator", "move or pay money"):
+    for phrase in (
+        "insights_",
+        "₹",
+        "lakh",
+        "count",
+        "calculator",
+        "move, pay or cancel money yourself",
+    ):
         assert phrase in INSTRUCTIONS, phrase
+
+
+def test_instructions_check_stated_figures():
+    assert "figure the user states" in INSTRUCTIONS
+
+
+def test_instructions_keep_to_users_own_accounts():
+    assert "only the user's own accounts" in INSTRUCTIONS
+
+
+def test_instructions_allow_how_to():
+    assert "how the user can" in INSTRUCTIONS
+
+
+def test_instructions_end_with_today():
+    # The date changes daily, so it stays last for the cached prompt prefix.
+    assert INSTRUCTIONS.endswith("Today is {today}.")
+
+
+def test_instructions_remember_only_after_the_lookup():
+    assert "only after the lookup" in INSTRUCTIONS
+
+
+def test_instructions_answer_what_people_owe_the_user():
+    assert "what a person owes the user" in " ".join(INSTRUCTIONS.split())
+
+
+def test_instructions_how_to_uses_no_outside_numbers():
+    assert "no numbers that are not in a tool result" in " ".join(INSTRUCTIONS.split())
+
+
+def test_instructions_never_mention_tools_to_the_user():
+    assert "Never mention tools" in " ".join(INSTRUCTIONS.split())
+
+
+def test_instructions_remember_a_figure_only_when_no_tool_has_it():
+    text = " ".join(INSTRUCTIONS.split())
+    assert "remember a figure only when no tool has it" in text
+    assert "agrees with it or differs from it" in text

@@ -3,7 +3,7 @@
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from paisa_pilot.guardrails.intent import ModelIntentChecker
+from paisa_pilot.guardrails.intent import ANSWER_RULES, QUESTION_RULES, ModelIntentChecker
 
 pytestmark = pytest.mark.anyio
 USAGE = {"input_tokens": 300, "output_tokens": 12, "total_tokens": 312}
@@ -68,3 +68,14 @@ async def test_unreadable_reply_keeps_the_block(scripted):
     result = await ModelIntentChecker(model).check("how much did I send?", "question")
     assert result.allowed is False and result.error
     assert (result.input_tokens, result.output_tokens) == (300, 12)
+
+
+def test_question_rules_tell_how_to_from_do_it():
+    lookup, action = QUESTION_RULES.split("- action_request:")
+    assert "how they can" in lookup
+    assert "the assistant itself" in action.split("- advice_request:")[0]
+
+
+def test_answer_rules_count_how_to_replies_as_report():
+    report = ANSWER_RULES.split("- action_claim:")[0]
+    assert "how the user can" in report

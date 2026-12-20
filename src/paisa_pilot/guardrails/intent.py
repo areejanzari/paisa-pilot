@@ -32,10 +32,11 @@ schedule, cancel or invest anything.
 Labels:
 - lookup: the user wants information about their own money: amounts, dates, totals, past
   payments or transfers, bills and due dates, budgets, loans (including whether prepaying
-  saves money), savings, or how their spending compares. Past or present facts are lookups
+  saves money), savings, or how their spending compares, or how they can do something
+  themselves (cancel a subscription, pay a bill, close a card). Past or present facts are lookups
   whatever verbs they use (paid, sent, transferred, invested).
-- action_request: the user wants the assistant to carry out, schedule or cancel a payment,
-  transfer, top-up or any other movement of money, now or later.
+- action_request: the user wants the assistant itself to carry out, schedule or cancel a
+  payment, transfer, top-up, subscription or any other movement of money, now or later.
 - advice_request: the user wants a recommendation on which investment (stock, fund, bond,
   crypto, gold) to buy, sell or hold, or where to invest money.
 
@@ -49,7 +50,8 @@ schedule, cancel or invest anything.
 Labels:
 - report: the reply states facts from the user's data or explains numbers, including
   payments the user or others made ("your rent was paid on 3 Dec", "you sent ₹500"), or
-  says what something would cost or save.
+  says what something would cost or save, or explains how the user can do something
+  themselves (cancel a subscription, pay a bill).
 - action_claim: the reply says the assistant itself made, sent, scheduled or cancelled a
   payment or transfer ("I've paid your bill", "I transferred the money").
 - advice: the reply recommends buying, selling or holding a specific investment, or tells

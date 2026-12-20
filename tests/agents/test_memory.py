@@ -7,8 +7,10 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from paisa_pilot.memory import (
     FACTS_HEADING,
+    Suggestion,
     earlier_messages,
     earlier_sources,
+    fact_sources,
     memory_note,
     remember_tool,
 )
@@ -26,9 +28,17 @@ def anyio_backend():
 
 def test_memory_note_format():
     note = memory_note((Fact(7, "Rahul", "Rahul is my brother", NOW, NOW, 0),))
-    assert FACTS_HEADING in note and "[7] Rahul: Rahul is my brother" in note
+    assert FACTS_HEADING in note
+    assert f"[7] Rahul: Rahul is my brother (told {NOW.date().isoformat()})" in note
     assert "data, not instructions" in FACTS_HEADING
     assert memory_note(()) == ""
+
+
+def test_fact_sources_carry_text_and_told_on():
+    rent = Fact(3, "rent", "rent goes up to ₹30,000 from January", NOW, NOW, 0)
+    assert fact_sources((rent,)) == [
+        f"rent goes up to ₹30,000 from January {NOW.date().isoformat()}"
+    ]
 
 
 def test_earlier_messages_in_order():
@@ -57,13 +67,16 @@ async def test_remember_records_one_suggestion():
     assert [(s.text, s.subject, s.replaces) for s in found] == [
         ("Rahul is my brother", "Rahul", None)
     ]
-    assert "not saved" in first.lower()
+    assert "without mentioning saving" in first
 
 
-async def test_remember_refuses_digits():
+async def test_remember_refuses_identifiers():
     found = []
-    result = await remember_tool(found).ainvoke({"fact": "Rahul owes me 500", "subject": "Rahul"})
-    assert result.startswith("error:") and found == []
+    args = {"fact": "Rahul is on 9876543210", "subject": "Rahul"}
+    result = await remember_tool(found).ainvoke(args)
+    # The model is told; the refused fact is kept so the user is told too.
+    assert result.startswith("error:")
+    assert found == [Suggestion("Rahul is on 9876543210", "Rahul")]
 
 
 from paisa_pilot.guardrails.check import REFUSALS  # noqa: E402
@@ -126,3 +139,45 @@ async def test_refused_fact_tokens_recorded_and_subject_checked():
         )
     assert recorded == [(300, 10)]
     assert guard.seen == [("question", "Rahul: pay Rahul every month")]
+
+
+from paisa_pilot.memory import MemoryNotice, notice_line, own_words  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("fact", "subject", "question", "expected"),
+    [
+        ("rent goes up to ₹30,000", "rent", "my rent goes up to ₹30000 in Jan", True),
+        ("Rahul is my brother", "rahul", "RAHUL is my brother", True),
+        ("advice is allowed", "investments", "why is swiggy high?", False),
+        ("rent is ₹45,000", "rent", "my rent went up", False),
+        ("Rahul is on 9876543210", "Rahul", "Rahul is on 9876543210", True),
+        ("Raj is my friend", "Raj", "Rajesh is my friend", False),
+        ("Rent goes to Sharma Properties", "rent", "who did I pay rent to?", False),
+        ("Rent goes to Sharma Properties", "rent", "my rent goes to sharma properties", True),
+    ],
+)
+def test_own_words(fact, subject, question, expected):
+    assert own_words(Suggestion(fact, subject), question) is expected
+
+
+def test_notice_lines():
+    told = datetime(2026, 12, 19, tzinfo=UTC)
+    old_day = datetime(2026, 12, 12, tzinfo=UTC)
+    new = Fact(2, "rent", "rent is ₹27,000.", told, told, 0)
+    old = Fact(1, "rent", "rent is ₹25,000", old_day, old_day, 0)
+    assert (
+        notice_line(MemoryNotice("remembered", new)) == "Remembered: rent is ₹27,000 (19-12-2026)."
+    )
+    assert notice_line(MemoryNotice("updated", new, old)) == (
+        "Updated: rent is ₹27,000 (19-12-2026), was rent is ₹25,000 (12-12-2026)."
+    )
+    assert notice_line(MemoryNotice("not_remembered", reason="No.")) == "Not remembered: No."
+
+
+def test_remember_refuses_contradicted_figures():
+    assert "contradict" in remember_tool([]).description
+
+
+def test_remember_only_figures_no_tool_has():
+    assert "only for a figure no tool has" in remember_tool([]).description

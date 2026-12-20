@@ -33,11 +33,12 @@ def test_save_list_delete_fact(client, conn):
     assert client.delete(f"/memory/facts/{fact['id']}").status_code == 404
 
 
-def test_save_fact_with_digits_422(client, conn):
+def test_save_fact_with_phone_422(client, conn):
     wipe(conn)
-    response = client.post("/memory/facts", json={"text": "Rahul owes 500", "subject": "Rahul"})
+    body = {"text": "Rahul is on 9876543210", "subject": "Rahul"}
+    response = client.post("/memory/facts", json=body)
     assert response.status_code == 422
-    assert response.json()["detail"] == "A fact can't contain numbers."
+    assert response.json()["detail"] == "Facts can't hold card, phone or account numbers."
     assert count(conn) == 0
 
 
@@ -69,7 +70,7 @@ def test_31st_fact_response_is_silent(client, conn):
     client.app.dependency_overrides[get_tracer_dep] = lambda: tracer
     response = client.post("/memory/facts", json={"text": "Asha is my wife", "subject": "Asha"})
     assert response.status_code == 201
-    assert set(response.json()) == {"id", "subject", "text", "last_used"}
+    assert set(response.json()) == {"id", "subject", "text", "told_on", "last_used"}
     assert count(conn) == FACT_BUDGET
     [trace] = tracer.traces
     assert [name for name, _ in trace.events].count("memory_forgot") == 1
@@ -114,3 +115,36 @@ def test_refused_fact_tokens_counted_in_own_transaction(client, conn):
     finally:
         api_memory.ModelIntentChecker = original
     assert response.status_code == 422 and opened
+
+
+def test_list_shows_told_on(client, conn):
+    wipe(conn)
+    client.post("/memory/facts", json={"text": "Rahul is my brother", "subject": "Rahul"})
+    [listed] = client.get("/memory/facts").json()
+    assert listed["told_on"] == datetime.now(UTC).date().isoformat()
+
+
+def test_undo_deletes_a_new_fact(client, conn):
+    wipe(conn)
+    fact = client.post("/memory/facts", json={"text": "Rahul is my brother", "subject": "Rahul"})
+    assert client.post(f"/memory/facts/{fact.json()['id']}/undo", json={}).status_code == 204
+    assert count(conn) == 0
+
+
+def test_undo_of_an_update_restores_the_old_fact_and_date(client, conn):
+    wipe(conn)
+    me = install_id(conn)
+    new = save_fact(conn, me, "rent is ₹27,000", "rent", datetime.now(UTC)).fact
+    previous = {"subject": "rent", "text": "rent is ₹25,000", "told_on": "2026-12-12"}
+    response = client.post(f"/memory/facts/{new.id}/undo", json={"previous": previous})
+    assert response.status_code == 204
+    [listed] = client.get("/memory/facts").json()
+    assert (listed["text"], listed["told_on"]) == ("rent is ₹25,000", "2026-12-12")
+
+
+def test_undo_of_a_missing_fact_404_and_restores_nothing(client, conn):
+    wipe(conn)
+    previous = {"subject": "rent", "text": "rent is ₹25,000", "told_on": "2026-12-12"}
+    response = client.post("/memory/facts/999999/undo", json={"previous": previous})
+    assert response.status_code == 404
+    assert count(conn) == 0

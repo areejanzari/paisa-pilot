@@ -10,10 +10,12 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel
 from sqlalchemy import Connection
 
+from paisa_pilot.categoriser import Category
 from paisa_pilot.db import get_engine
 from paisa_pilot.storage import queries
 
-MAX_ROWS = 500  # keeps one tool answer small enough for a model's context
+CATEGORIES = sorted({c.value for c in Category} | {queries.UNCATEGORISED})
+MAX_ROWS = 150  # about 70 tokens a row: a page stays well under one question's token limit
 
 Connect = Callable[[], AbstractContextManager[Connection]]
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
@@ -101,16 +103,30 @@ def build_finance_server(connect: Connect = _connect) -> FastMCP:
             ]
 
     @server.tool(annotations=READ_ONLY)
-    def get_transactions(account: str, start: date, end: date) -> TransactionPage:
+    def get_transactions(
+        account: str,
+        start: date,
+        end: date,
+        search: str | None = None,
+        category: str | None = None,
+    ) -> TransactionPage:
         """Transactions for one account between two dates (inclusive), oldest first.
 
-        Use an account label from list_accounts. At most 500 rows are returned; if
-        `truncated` is true, ask again with a shorter date range.
+        Use an account label from list_accounts. To find particular payments (a shop, a
+        person, a fee, a charge), pass `search` with a word from the description, or
+        `category`, instead of listing every row. At most 150 rows are returned; if
+        `truncated` is true, narrow the dates or add `search`.
         """
         if start > end:
             raise ToolError("start must be on or before end")
+        if category is not None:
+            category = category.strip().lower()
+            if category not in CATEGORIES:
+                raise ToolError(f"unknown category {category}; use one of {', '.join(CATEGORIES)}")
         with connect() as conn:
-            rows = queries.get_transactions(conn, account, start, end, limit=MAX_ROWS + 1)
+            rows = queries.get_transactions(
+                conn, account, start, end, limit=MAX_ROWS + 1, search=search, category=category
+            )
         return TransactionPage(
             account=account,
             transactions=[

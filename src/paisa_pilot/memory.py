@@ -1,6 +1,8 @@
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.tools import BaseTool, StructuredTool
@@ -10,7 +12,7 @@ from paisa_pilot.guardrails.check import REFUSALS, UNAVAILABLE, Guard
 from paisa_pilot.guardrails.intent import IntentChecker
 from paisa_pilot.guardrails.screen import screen
 from paisa_pilot.mcp.masking import mask_text
-from paisa_pilot.numbercheck import without_dates
+from paisa_pilot.numbercheck import numbers_in, without_dates
 from paisa_pilot.storage.conversations import Turn, load_turns, save_turn
 from paisa_pilot.storage.facts import (
     Fact,
@@ -34,6 +36,16 @@ class Suggestion:
 
 
 @dataclass(frozen=True)
+class MemoryNotice:
+    """What happened to a fact the answer remembered, told to the user under the answer."""
+
+    kind: Literal["remembered", "updated", "not_remembered"]
+    fact: Fact | None = None
+    previous: Fact | None = None  # the fact an update replaced, for undo
+    reason: str | None = None  # why it was not remembered
+
+
+@dataclass(frozen=True)
 class MemoryContext:
     facts: tuple[Fact, ...] = ()
     turns: tuple[Turn, ...] = ()
@@ -47,8 +59,14 @@ def memory_note(facts: tuple[Fact, ...] | list[Fact]) -> str:
     """The facts block for the instructions, or '' when there are none."""
     if not facts:
         return ""
-    lines = [f"[{f.id}] {f.subject}: {f.text}" for f in facts]
+    lines = [f"[{f.id}] {f.subject}: {f.text} (told {f.told_on.isoformat()})" for f in facts]
     return "\n\n" + FACTS_HEADING + "\n" + "\n".join(lines)
+
+
+def fact_sources(facts: tuple[Fact, ...] | list[Fact]) -> list[str]:
+    """Number-check sources from remembered facts: each fact's text and the day it was
+    told (ISO, so it stays a date), since an answer may quote "you told me on ..."."""
+    return [f"{f.text} {f.told_on.isoformat()}" for f in facts]
 
 
 NOT_REPLAYED = "(an earlier message that wasn't answered)"
@@ -84,33 +102,41 @@ def earlier_sources(turns: tuple[Turn, ...] | list[Turn]) -> list[str]:
 
 
 class RememberArgs(BaseModel):
-    fact: str = Field(description="One short sentence, without numbers.")
+    fact: str = Field(
+        description=(
+            "One short sentence in the user's words; amounts allowed, never card, phone or "
+            "account numbers."
+        )
+    )
     subject: str = Field(description="One word or short name the fact is about.")
     replaces: int | None = Field(None, description="The id of a remembered fact this replaces.")
 
 
 def remember_tool(suggestions: list[Suggestion]) -> BaseTool:
-    """The remember tool, recording at most one suggestion into `suggestions`."""
+    """The remember tool, recording at most one fact to save into `suggestions`."""
 
     async def run(fact: str, subject: str, replaces: int | None = None) -> str:
         try:
             text, subject = clean_fact(fact, subject)
         except FactError as error:
+            if not suggestions:  # kept, so the user is told why it wasn't remembered
+                suggestions.append(Suggestion(fact, subject, replaces))
             return f"error: {error}"
         if not suggestions:
             suggestions.append(Suggestion(text, subject, replaces))
         return (
-            "Not saved yet: the user will be asked whether to remember this. "
-            "Answer the question as usual."
+            "Noted: it is saved after your answer if it passes the checks, and the user is "
+            "told. Answer the question as usual, without mentioning saving."
         )
 
     return StructuredTool.from_function(
         coroutine=run,
         name="remember",
         description=(
-            "Suggest remembering something lasting the user told you about themselves, the "
-            "people they pay, their accounts or their goals. Nothing is saved unless the user "
-            "agrees."
+            "Remember something lasting the user said in this message about themselves, the "
+            "people they pay, their accounts or their goals. It is saved after the answer and "
+            "the user is told. Use it only for a figure no tool has; never for one the tool "
+            "results confirm or contradict."
         ),
         args_schema=RememberArgs,
     )
@@ -170,7 +196,7 @@ async def confirm_fact(
     tags: list[str],
     record_usage: Callable[[int, int], None],
 ) -> Saved:
-    """Save a fact the user said yes to, after the same checks as a question (on
+    """Save a fact, after the same checks as a question (on
     'subject: text', since both go into the instructions). Raises FactError or NotSaved.
     Second-opinion tokens go to `record_usage`, which must count them in a transaction of
     its own: a refusal rolls the caller's back. A fact forgotten to make room is told only
@@ -195,3 +221,63 @@ async def confirm_fact(
         trace.event("memory_forgot", {"subject": gone.subject})
     trace.finish(text, "duplicate" if saved.duplicate else "saved", 0, *used)
     return saved
+
+
+def own_words(suggestion: Suggestion, question: str) -> bool:
+    """True when the fact comes from what the user typed: its subject is a whole word of the
+    question, every number in it is in the question, and so is every name in it (a capitalised
+    word after the first). A fact steered by tool text (a shop name, an email) fails this, so it
+    is never saved."""
+    question = mask_text(question)  # the model saw it masked; compare like with like
+    subject = re.search(rf"(?<!\w){re.escape(suggestion.subject)}(?!\w)", question, re.I)
+    said = numbers_in(mask_text(suggestion.text)) <= numbers_in(question)
+    names = re.findall(r"(?<=\s)[A-Z][\w'-]*", mask_text(suggestion.text))
+    named = all(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", question, re.I) for n in names)
+    return subject is not None and said and named
+
+
+async def auto_save(
+    conn,
+    user_id: str,
+    suggestion: Suggestion,
+    question: str,
+    facts: tuple[Fact, ...],
+    now: datetime,
+    **checks,
+) -> MemoryNotice | None:
+    """Save the answer's fact without asking (the user is told and can undo). None when it
+    is not in the user's own words, or is already remembered. `checks` are confirm_fact's
+    keyword arguments (guard, intent, tracer, ...)."""
+    if not own_words(suggestion, question):
+        return None
+    previous = next((f for f in facts if f.id == suggestion.replaces), None)
+    replaces = previous.id if previous is not None else None
+    try:
+        saved = await confirm_fact(
+            conn, user_id, suggestion.text, suggestion.subject, replaces, now, **checks
+        )
+    except (FactError, NotSaved) as refused:
+        return MemoryNotice("not_remembered", reason=str(refused))
+    if saved.duplicate:
+        return None
+    return MemoryNotice("updated" if previous else "remembered", saved.fact, previous)
+
+
+def _day(fact: Fact) -> str:
+    return fact.told_on.strftime("%d-%m-%Y")
+
+
+def _said(fact: Fact) -> str:
+    return fact.text.rstrip(".")
+
+
+def notice_line(notice: MemoryNotice) -> str:
+    """The notice as one line, as the dashboard shows it."""
+    if notice.kind == "not_remembered" or notice.fact is None:
+        return f"Not remembered: {notice.reason}"
+    if notice.kind == "updated" and notice.previous is not None:
+        old = notice.previous
+        return (
+            f"Updated: {_said(notice.fact)} ({_day(notice.fact)}), was {_said(old)} ({_day(old)})."
+        )
+    return f"Remembered: {_said(notice.fact)} ({_day(notice.fact)})."

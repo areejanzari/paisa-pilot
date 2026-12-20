@@ -33,6 +33,6 @@ def test_memory_cli_add_list_delete(cli, capsys):
     assert "1" in capsys.readouterr().out
 
 
-def test_memory_cli_add_digits_exit_1(cli, capsys):
-    assert cli(["add", "Rahul owes me 500", "--subject", "Rahul"]) == 1
-    assert "A fact can't contain numbers." in capsys.readouterr().out
+def test_memory_cli_add_phone_exit_1(cli, capsys):
+    assert cli(["add", "Rahul is on 9876543210", "--subject", "Rahul"]) == 1
+    assert "Facts can't hold card, phone or account numbers." in capsys.readouterr().out

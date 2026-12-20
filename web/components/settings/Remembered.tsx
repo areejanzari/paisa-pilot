@@ -5,7 +5,7 @@ import { Ask } from "@/components/ui/Ask";
 import { Card } from "@/components/ui/Card";
 import { Chip } from "@/components/ui/Chip";
 import { useAction } from "@/components/ui/useAction";
-import { formatDay } from "@/lib/dates";
+import { formatDay, toldDay } from "@/lib/dates";
 import type { Fact } from "@/lib/types";
 import styles from "./settings.module.css";
 
@@ -37,7 +37,9 @@ export function Remembered({ facts }: { facts: Fact[] }) {
                   <span>
                     <Chip tone="muted">{fact.subject}</Chip> {fact.text}
                   </span>
-                  <span className={styles.sub}>Last used {formatDay(fact.last_used)}</span>
+                  <span className={styles.sub}>
+                    Told {toldDay(fact.told_on)} · Last used {formatDay(fact.last_used)}
+                  </span>
                 </span>
                 <button
                   type="button"

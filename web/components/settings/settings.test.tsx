@@ -36,8 +36,20 @@ const ACCOUNTS = ["priya-savings", "priya-card"];
 const CATEGORIES = ["food", "groceries", "rent", "shopping", "salary"];
 
 const FACTS: Fact[] = [
-  { id: 3, subject: "rent", text: "Rent is paid on the 5th", last_used: "2026-12-10" },
-  { id: 7, subject: "salary", text: "Salary comes on the 1st", last_used: "2026-12-12" },
+  {
+    id: 3,
+    subject: "rent",
+    text: "Rent is paid on the 5th",
+    told_on: "2026-12-01",
+    last_used: "2026-12-10",
+  },
+  {
+    id: 7,
+    subject: "salary",
+    text: "Salary comes on the 1st",
+    told_on: "2026-12-02",
+    last_used: "2026-12-12",
+  },
 ];
 
 beforeEach(() => {
@@ -334,6 +346,11 @@ describe("Remembered", () => {
     render(<Remembered facts={FACTS} />);
     expect(screen.getByText("Rent is paid on the 5th")).toBeInTheDocument();
     expect(screen.getByText(/10 Dec/)).toBeInTheDocument();
+  });
+
+  it("shows the day each fact was told", () => {
+    render(<Remembered facts={FACTS} />);
+    expect(screen.getByText(/Told 01-12-2026/)).toBeInTheDocument();
   });
 
   it("forgets one fact", async () => {
