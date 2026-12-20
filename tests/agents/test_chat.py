@@ -1,9 +1,9 @@
 from datetime import date
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from paisa_pilot.chat import FAILED, PREVIEW_CHARS, chat
+from paisa_pilot.chat import FAILED, PREVIEW_CHARS, chat, retry_note
 from paisa_pilot.demo.priya import generate
 from paisa_pilot.demo.seed import seed_demo, wipe
 from paisa_pilot.insights.reports import forecast_now
@@ -30,6 +30,10 @@ def priya_conn(conn):
     return conn
 
 
+def usage(sent: int, received: int) -> dict[str, int]:
+    return {"input_tokens": sent, "output_tokens": received, "total_tokens": sent + received}
+
+
 def rupee_text(rupees: str) -> str:
     """'18450.00' -> '₹18,450'; '18450.40' -> '₹18,450.40'."""
     whole, part = rupees.split(".")
@@ -38,6 +42,15 @@ def rupee_text(rupees: str) -> str:
 
 def balance_of(conn) -> str:
     return as_json(forecast_now(conn, END))["balance_rupees"]
+
+
+@pytest.mark.parametrize(
+    "problem", ["The reply was empty. Answer the question.", "₹99,999 is not in any tool result"]
+)
+def test_retry_note_reads_cleanly(problem):
+    note = retry_note(problem)
+    assert problem.rstrip(".") in note
+    assert ".." not in note and "a number in it" not in note
 
 
 @pytest.mark.integration
@@ -59,15 +72,19 @@ async def test_retry_fixes_wrong_figure(priya_conn, scripted, calls, gateways):
     amount = rupee_text(balance_of(priya_conn))
     model = scripted(
         calls("insights_forecast"),
-        AIMessage("Your balance is ₹99,999."),
-        AIMessage(f"Your balance is {amount}."),
+        AIMessage("Your balance is ₹99,999.", usage_metadata=usage(100, 10)),
+        AIMessage(f"Your balance is {amount}.", usage_metadata=usage(200, 20)),
     )
 
     reply = await chat("Balance?", model, full(priya_conn, END), END)
 
     assert (reply.status, reply.attempts) == ("checked", 2)
-    correction = [m for m in model.seen[-1] if isinstance(m, HumanMessage)][-1]
-    assert correction.content.startswith("Correction:") and "99999" in correction.content
+    note = model.seen[-1][-1]
+    assert isinstance(note, SystemMessage) and "99999" in note.content
+    asked = [m for m in model.seen[-1] if isinstance(m, HumanMessage)]
+    assert not any(m.text.startswith("Correction") for m in asked)
+    assert reply.input_tokens >= 300  # the draft's tokens still count
+    assert reply.output_tokens >= 30
 
 
 @pytest.mark.integration

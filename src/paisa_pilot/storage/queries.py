@@ -70,10 +70,37 @@ def list_accounts(conn: Connection) -> list[AccountSummary]:
     ]
 
 
+UNCATEGORISED = "uncategorised"  # the name tools use for rows with no category yet
+
+
+def _like_text(text: str) -> str:
+    """`text` for a LIKE pattern, its own % and _ matched as themselves."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def get_transactions(
-    conn: Connection, account: str, start: date, end: date, limit: int
+    conn: Connection,
+    account: str,
+    start: date,
+    end: date,
+    limit: int,
+    search: str | None = None,
+    category: str | None = None,
 ) -> list[StoredTransaction]:
-    """One account's transactions between two dates (inclusive), oldest first."""
+    """One account's transactions between two dates (inclusive), oldest first. `search`
+    keeps rows whose narration holds it (any case); `category` keeps one category, and
+    'uncategorised' keeps rows not categorised yet."""
+    filters = [
+        transactions.c.account == account,
+        transactions.c.txn_date.between(start, end),
+    ]
+    search = (search or "").strip()
+    if search:
+        filters.append(transactions.c.narration.ilike(f"%{_like_text(search)}%", escape="\\"))
+    if category == UNCATEGORISED:
+        filters.append(transactions.c.category.is_(None))
+    elif category:
+        filters.append(transactions.c.category == category)
     rows = conn.execute(
         select(
             transactions.c.txn_date,
@@ -83,10 +110,7 @@ def get_transactions(
             transactions.c.narration,
             transactions.c.category,
         )
-        .where(
-            transactions.c.account == account,
-            transactions.c.txn_date.between(start, end),
-        )
+        .where(*filters)
         .order_by(transactions.c.txn_date, transactions.c.id)
         .limit(limit)
     ).all()

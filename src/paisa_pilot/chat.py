@@ -5,7 +5,13 @@ from typing import Any, Literal
 
 from fastmcp import FastMCP
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel
 
@@ -31,24 +37,34 @@ from paisa_pilot.tracing import NO_TRACE, QuestionTrace
 FAILED = "I couldn't answer that. Try asking it more simply."
 PREVIEW_CHARS = 200
 
+RETRY_NOTE = (
+    "Your answer above was not sent to the user, because it failed the check: {problem}. "
+    "Write the whole answer to the user's question again, with every number copied from a "
+    "tool result. Do not mention this note, the check or the earlier answer."
+)
+
+
+def retry_note(problem: str) -> str:
+    return RETRY_NOTE.format(problem=problem.strip().rstrip("."))
+
 
 @dataclass(frozen=True)
 class TraceItem:
     tool: str
     arguments: dict[str, Any]
-    preview: str  # the start of what the model saw, after masking
+    preview: str  
 
 
 @dataclass(frozen=True)
 class ChatReply:
     answer: str
-    status: str  # 'checked', 'unverified', 'failed', 'refused' or 'unavailable'
+    status: str  
     attempts: int
     trace: tuple[TraceItem, ...]
     input_tokens: int
     output_tokens: int
-    suggestion: Suggestion | None = None  # a fact to offer remembering, on checked answers
-    quoted_dates: tuple[date, ...] = field(default=())  # source dates a checked answer quoted
+    suggestion: Suggestion | None = None  
+    quoted_dates: tuple[date, ...] = field(default=())  
 
 
 class CalculatorArgs(BaseModel):
@@ -204,5 +220,5 @@ async def _answer(
             )
         if attempt == 1:
             trace.event("number_check", {"attempt": 1, "problem": problem})
-        messages = [*messages, HumanMessage(f"Correction: {problem}")]
+        messages = [*messages, SystemMessage(retry_note(problem))]
     return _reply(messages, UNVERIFIED, "unverified", 2)

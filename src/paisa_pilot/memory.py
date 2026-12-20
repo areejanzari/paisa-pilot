@@ -135,7 +135,8 @@ def remember_tool(suggestions: list[Suggestion]) -> BaseTool:
         description=(
             "Remember something lasting the user said in this message about themselves, the "
             "people they pay, their accounts or their goals. It is saved after the answer and "
-            "the user is told."
+            "the user is told. Use it only for a figure no tool has; never for one the tool "
+            "results confirm or contradict."
         ),
         args_schema=RememberArgs,
     )

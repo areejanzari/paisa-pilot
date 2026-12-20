@@ -173,3 +173,11 @@ def test_notice_lines():
         "Updated: rent is ₹27,000 (19-12-2026), was rent is ₹25,000 (12-12-2026)."
     )
     assert notice_line(MemoryNotice("not_remembered", reason="No.")) == "Not remembered: No."
+
+
+def test_remember_refuses_contradicted_figures():
+    assert "contradict" in remember_tool([]).description
+
+
+def test_remember_only_figures_no_tool_has():
+    assert "only for a figure no tool has" in remember_tool([]).description

@@ -6,7 +6,7 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from sqlalchemy import update
 
-from paisa_pilot.mcp.finance_server import build_finance_server, rupees
+from paisa_pilot.mcp.finance_server import MAX_ROWS, build_finance_server, rupees
 from paisa_pilot.parsers.bank.models import Direction, StatementSummary, Transaction
 from paisa_pilot.parsers.bank.statement import StatementResult, Status
 from paisa_pilot.storage.repository import save_statement
@@ -168,3 +168,125 @@ async def test_totals_without_an_account_include_every_account(conn, client):
     assert totals["by_category"] == [
         {"category": "food", "direction": "debit", "transactions": 2, "total_rupees": "300.00"}
     ]
+
+
+async def _page(client, **arguments):
+    asked = {"account": "test-a", "start": "2026-11-01", "end": "2026-11-30", **arguments}
+    async with client:
+        result = await client.call_tool("get_transactions", asked)
+    return result.structured_content
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_search_matches_narration_ignoring_case(conn, client):
+    stored(
+        conn,
+        "test-a",
+        txn(1, 100, 9_900, narration="NEFT/ACME SALARY"),
+        txn(2, 200, 9_700, narration="UPI/swiggy"),
+    )
+    page = await _page(client, search="Salary")
+    assert [row["narration"] for row in page["transactions"]] == ["NEFT/ACME SALARY"]
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_category_filter(conn, client):
+    stored(
+        conn,
+        "test-a",
+        txn(1, 100, 9_900, narration="UPI/TEA"),
+        txn(2, 200, 9_700, narration="UPI/BOOKS"),
+    )
+    categorise(conn, "test-a", "UPI/TEA", "food")
+    categorise(conn, "test-a", "UPI/BOOKS", "education")
+    page = await _page(client, category="food")
+    assert [row["narration"] for row in page["transactions"]] == ["UPI/TEA"]
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_search_with_no_match_is_empty(conn, client):
+    stored(conn, "test-a", txn(1, 100, 9_900, narration="UPI/TEA"))
+    page = await _page(client, search="nothing like this")
+    assert page["transactions"] == []
+    assert page["truncated"] is False
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_search_wildcards_are_literal(conn, client):
+    stored(
+        conn,
+        "test-a",
+        txn(1, 100, 9_900, narration="UPI/10% OFF"),
+        txn(2, 200, 9_700, narration="UPI/TEA_SHOP"),
+        txn(3, 300, 9_400, narration="UPI/BOOKS"),
+    )
+    assert [r["narration"] for r in (await _page(client, search="%"))["transactions"]] == [
+        "UPI/10% OFF"
+    ]
+    assert [r["narration"] for r in (await _page(client, search="_"))["transactions"]] == [
+        "UPI/TEA_SHOP"
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_page_holds_at_most_max_rows(conn, client):
+    rows = [
+        txn(1 + i % 28, 100, 1_000_000 - 100 * i, narration=f"UPI/SHOP {i}")
+        for i in range(MAX_ROWS + 1)
+    ]
+    stored(conn, "test-a", *rows)
+    page = await _page(client)
+    assert len(page["transactions"]) == MAX_ROWS == 150
+    assert page["truncated"] is True
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_category_ignores_case(conn, client):
+    stored(conn, "test-a", txn(1, 100, 9_900, narration="UPI/TEA"))
+    categorise(conn, "test-a", "UPI/TEA", "food")
+    page = await _page(client, category="Food")
+    assert [row["narration"] for row in page["transactions"]] == ["UPI/TEA"]
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_category_uncategorised_means_not_yet_categorised(conn, client):
+    stored(
+        conn,
+        "test-a",
+        txn(1, 100, 9_900, narration="UPI/TEA"),
+        txn(2, 200, 9_700, narration="UPI/NEW"),
+    )
+    categorise(conn, "test-a", "UPI/TEA", "food")
+    page = await _page(client, category="uncategorised")
+    assert [row["narration"] for row in page["transactions"]] == ["UPI/NEW"]
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_unknown_category_is_a_clear_error(client):
+    async with client:
+        with pytest.raises(ToolError, match="unknown category"):
+            await client.call_tool(
+                "get_transactions",
+                {"account": "test-a", "start": "2026-11-01", "end": "2026-11-30", "category": "x"},
+            )
+
+
+@pytest.mark.integration
+@pytest.mark.anyio
+async def test_search_is_trimmed_and_blank_means_no_filter(conn, client):
+    stored(
+        conn,
+        "test-a",
+        txn(1, 100, 9_900, narration="UPI/TEA"),
+        txn(2, 200, 9_700, narration="UPI/BOOKS"),
+    )
+    assert len((await _page(client, search="  tea  "))["transactions"]) == 1
+    assert len((await _page(client, search="   "))["transactions"]) == 2
