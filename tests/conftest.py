@@ -79,12 +79,12 @@ def statement_pdf(tmp_path: Path) -> Callable[..., Path]:
 def conn():
     """A database connection whose changes are rolled back after each test.
 
-    Tests run against your local Postgres (docker compose up -d, alembic upgrade head)
+    Tests run against your local Postgres (docker compose up -d db, alembic upgrade head)
     and leave no data behind.
     """
     engine = get_engine()
     if not database_is_up(engine):
-        pytest.skip("Postgres is not running: docker compose up -d")
+        pytest.skip("Postgres is not running: docker compose up -d db")
     with engine.connect() as connection:
         transaction = connection.begin()
         yield connection

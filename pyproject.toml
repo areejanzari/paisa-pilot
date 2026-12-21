@@ -34,6 +34,7 @@ gmail-connect = "paisa_pilot.cardbills.cli:connect_main"
 sync-bills = "paisa_pilot.cardbills.cli:sync_main"
 setup-guardrail = "paisa_pilot.guardrails.cli:setup_main"
 check-guardrail = "paisa_pilot.guardrails.cli:check_main"
+setup-db = "paisa_pilot.setup_db:main"
 
 [build-system]
 requires = ["uv_build>=0.12.1,<0.13.0"]
@@ -55,4 +56,4 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: needs a running Postgres (docker compose up -d)"]
+markers = ["integration: needs a running Postgres (docker compose up -d db)"]

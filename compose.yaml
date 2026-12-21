@@ -1,3 +1,10 @@
+x-app-settings: &app-settings
+  env_file: .env
+  environment:
+    POSTGRES_HOST: db
+    POSTGRES_PORT: "5432"
+    TZ: ${TZ:-Asia/Kolkata}
+
 services:
   db:
     image: pgvector/pgvector:pg17
@@ -6,7 +13,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -15,6 +22,46 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  setup:
+    <<: *app-settings
+    build: .
+    command: ["setup-db"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app-settings
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build:
+      context: web
+      args:
+        API_URL: http://api:8000
+    environment:
+      API_URL: http://api:8000
+      TZ: ${TZ:-Asia/Kolkata}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

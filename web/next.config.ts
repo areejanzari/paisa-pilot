@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 const API_URL = process.env.API_URL ?? "http://127.0.0.1:8000";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   // Next copies a passed-through request body up to this size (default 10 MB) and silently cuts
   // off the rest. The API accepts a 20 MB statement plus 64 KB of form fields.
   //
