@@ -218,7 +218,8 @@ async def _answer(
                 suggestion=suggestions[0] if suggestions else None,
                 quoted_dates=quoted_dates(answer, seen),
             )
-        if attempt == 1:
-            trace.event("number_check", {"attempt": 1, "problem": problem})
+        trace.event("number_check", {"attempt": attempt, "problem": problem})
+        if attempt == 2:
+            break
         messages = [*messages, SystemMessage(retry_note(problem))]
     return _reply(messages, UNVERIFIED, "unverified", 2)

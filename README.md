@@ -40,7 +40,8 @@ flowchart TD
         AG <--> CALC["calculator<br/>and remember tools"]
 
         AG --> NC{"Number check:<br/>every number from the data?"}
-        NC -->|"no, first time"| AG
+        NC -->|"no: retry once"| AG
+        NC -->|"no, again"| UV["Answer not sent:<br/>couldn't check the figures"]
         NC -->|yes| G2{"Bedrock guardrail<br/>on the answer"}
         G2 --> ANS["Answer"]
     end
@@ -53,7 +54,7 @@ When you ask a question, Langfuse traces every step from the moment it arrives, 
 
 1. **The guardrail checks it.** Amazon Bedrock Guardrails blocks attacks and requests for things the app doesn't do, such as investment advice or moving money. Some ordinary questions sound like advice ("Can I afford a holiday?"). So when the block is only about the topic, the chat model gives a second opinion on whether the question is really a lookup.
 2. **The agent looks things up.** It can only call read-only tools: 14 of them, from three MCP servers behind one gateway. The gateway lets through only the listed tools, logs every call, and masks card, account and phone numbers before the model sees any result.
-3. **The numbers are checked.** Every number in the draft answer must appear in the tool results, in your question, or in a calculator result. Our own code does the maths, and the calculator only accepts numbers already seen. If a number can't be traced, the agent gets one retry with a note saying which number. If it still fails, the answer is marked as unverified.
+3. **The numbers are checked.** Every number in the draft answer must appear in the tool results, in your question, or in a calculator result. Our own code does the maths and the calculator only accepts numbers already seen. If a number can't be traced, the agent gets one retry with a note saying which number. If it still fails, the answer isn't sent, and you're told the figures couldn't be checked against your data.
 4. **The answer is checked by the guardrail too, then shown.**
 
 ### Where things live
@@ -79,6 +80,7 @@ When you ask a question, Langfuse traces every step from the moment it arrives, 
 | Backend | Python 3.12, FastAPI, SQLAlchemy, Alembic | Typed API with simple, versioned database changes |
 | Database | Postgres 17 in Docker | One local database, with a separate one for the demo |
 | Chat agent | LangChain `create_agent`, OpenAI chat model | Tool-calling agent with a step limit and a token limit |
+| Memory | Postgres: the last four turns of a chat, plus up to 30 facts saved by a `remember` tool; each fact is scored by how recently and how often it was used (90-day half-life) | Follow-up questions make sense and the least useful facts are forgotten first.|
 | Tools | FastMCP: three servers mounted on one gateway | One endpoint, with a single place to allow, log and mask every tool call |
 | Safety | Amazon Bedrock Guardrails, plus a second opinion from the chat model | Blocks attacks and advice requests without blocking ordinary questions |
 | Tracing | Langfuse | See every step, its tokens and its cost |
@@ -102,7 +104,7 @@ Techniques worth pointing out:
 ## How it is tested
 
 - **Unit tests:** pytest for the Python side and Vitest for the dashboard, run in CI on every push. Playwright screen checks run locally.
-- **Evaluations:** about 460 cases on the demo data, graded with DeepEval. The eval kit is kept private for now.
+- **Evaluations:** about 460 cases on the demo data, graded with DeepEval.
 
 | Metric | Score |
 | --- | --- |
