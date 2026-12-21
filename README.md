@@ -133,12 +133,10 @@ A typical answer takes about 6 seconds and costs about $0.0005.
 - **No tax or investment advice, by design.** Some tax questions get a partial answer instead of a clean refusal (92% refused in the evals).
 - **Masking edge cases.** A number split into several multi-digit groups with commas ("1234, 5678, 9012") is not hidden.
 - **Long questions can run out of steps.** A question that needs many lookups can hit the step or token limit. The reply is then "I couldn't answer that. Try asking it more simply."
-- **India and rupees only.**
-- **Not deployed yet.** It runs on your own machine.
 
 ## Run it yourself
 
-You need [uv](https://docs.astral.sh/uv/), Node.js 20 or later, Docker, and an OpenAI API key. AWS (for the guardrail), Langfuse and Gmail are optional.
+You need Docker and an OpenAI API key. AWS (for the guardrail), Langfuse and Gmail are optional.
 
 **1. Settings.** Copy `.env.example` to `.env` and fill in at least these:
 
@@ -149,22 +147,53 @@ You need [uv](https://docs.astral.sh/uv/), Node.js 20 or later, Docker, and an O
 | `PAISA_MODE` | `demo` to try it with Priya's data |
 | `OPENAI_API_KEY`, `OPENAI_MODEL` | The chat and categorising model |
 
-**2. Install, start the database and load the demo data:**
+**2. Start everything:**
+
+```bash
+docker compose up -d --build
+```
+
+Open http://localhost:3000.
+
+This starts the database, sets up its tables, then starts the API and the dashboard. In demo mode, demo data is loaded the first time, while the database is empty. The app only answers on your own machine.
+
+Add `--build` again whenever the code changes. To stop the app:
+
+```bash
+docker compose down
+```
+
+To wipe the demo data and load again:
+
+```bash
+docker compose exec api reset-demo
+```
+
+### Using your own statements
+
+Set `PAISA_MODE=real` and give `POSTGRES_DB` a new name. Create that database, then start the app, which sets up its tables:
+
+```bash
+docker compose up -d db
+docker compose exec db createdb -U <your POSTGRES_USER> <your POSTGRES_DB>
+docker compose up -d --build
+```
+
+Then upload your statement PDFs in **Settings** on the dashboard.
+
+### Working on the code
+
+To run the API and dashboard by hand, with live reloading, you also need [uv](https://docs.astral.sh/uv/) and Node.js 20 or later. Start only the database in Docker:
 
 ```bash
 uv sync
-docker compose up -d
+docker compose up -d db
 uv run alembic upgrade head
 uv run reset-demo
-```
-
-**3. Start the API:**
-
-```bash
 uv run uvicorn paisa_pilot.api:app --port 8000
 ```
 
-**4. In a second terminal, start the dashboard:**
+In a second terminal:
 
 ```bash
 cd web
@@ -172,20 +201,15 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
-
-### Using your own statements
-
-Set `PAISA_MODE=real` and give `POSTGRES_DB` a new name. Create that database, then set up its tables:
-
-```bash
-docker compose exec db createdb -U <your POSTGRES_USER> <your POSTGRES_DB>
-uv run alembic upgrade head
-```
-
-Then upload your statement PDFs in **Settings** on the dashboard.
+Stop the Docker app first (`docker compose down`): both ways use ports 8000 and 3000.
 
 ### Optional extras
+
+The setup commands below run on your own machine, so they need [uv](https://docs.astral.sh/uv/). After adding lines to `.env`, restart the app so it reads them:
+
+```bash
+docker compose up -d --force-recreate
+```
 
 **Guardrail.** Set `AWS_REGION` and either `AWS_BEARER_TOKEN_BEDROCK` or an AWS access key pair. Then:
 
