@@ -119,6 +119,17 @@ async def test_events_recorded(scripted, gateways):
     assert len(checks) == 1 and checks[0]["attempt"] == 1 and "99999" in checks[0]["problem"]
 
 
+async def test_both_failed_tries_are_recorded(scripted, gateways):
+    _, fixed = gateways
+    model = scripted(said("You spent ₹99,999."), said("You spent ₹88,888."))
+    trace = RecordingTrace()
+    reply = await chat("anything odd?", model, fixed(), TODAY, trace=trace)
+    assert reply.status == "unverified"
+    checks = [data for name, data in trace.events if name == "number_check"]
+    assert [c["attempt"] for c in checks] == [1, 2]
+    assert "99999" in checks[0]["problem"] and "88888" in checks[1]["problem"]
+
+
 class _RaisingRoot:
     def __getattr__(self, name):
         def fail(*args, **kwargs):

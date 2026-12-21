@@ -50,7 +50,10 @@ def test_allowed_numbers_include_whole_rupee_rounding():
 
 
 def test_unverified_wording():
-    assert UNVERIFIED == "I couldn't verify that number"
+    assert UNVERIFIED == (
+        "I couldn't check the figures in my answer against your data, so I didn't send it. "
+        "Try asking again."
+    )
 
 
 def test_rs_and_inr_glued_amounts_checked():

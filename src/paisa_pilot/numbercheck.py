@@ -18,7 +18,10 @@ AMOUNT_WORDS = re.compile(
     r"|(?<![\w.])\d[\d,.]*\s?(k|l|cr|lac|lakh|mn|bn)\b",
     re.IGNORECASE,
 )
-UNVERIFIED = "I couldn't verify that number"
+UNVERIFIED = (
+    "I couldn't check the figures in my answer against your data, so I didn't send it. "
+    "Try asking again."
+)
 
 
 def numbers_in(text: str) -> set[Decimal]:
