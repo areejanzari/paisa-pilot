@@ -10,6 +10,7 @@ import argparse
 import re
 from collections import Counter
 from collections.abc import Callable, Collection
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -103,6 +104,19 @@ def checked(category: Category, direction: str) -> Category:
     return category
 
 
+MAX_PARALLEL = 4
+
+
+def _ask_all(
+    classify: Classify, to_ask: list[tuple[str, Item]], batch_size: int
+) -> list[tuple[list[tuple[str, Item]], dict[int, Category | Answer]]]:
+    batches = [to_ask[start : start + batch_size] for start in range(0, len(to_ask), batch_size)]
+    items = [[item for _, item in batch] for batch in batches]
+    with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as pool:
+        answers = list(pool.map(classify, items))
+    return list(zip(batches, answers, strict=True))
+
+
 def categorise(
     conn: Connection, classify: Classify, account: str | None = None, batch_size: int = 25
 ) -> CategoriseResult:
@@ -145,9 +159,7 @@ def categorise(
             row = first_row[key]
             to_ask.append((key, Item(row.id, row.direction, mask_text(row.narration))))
 
-    for start in range(0, len(to_ask), batch_size):
-        batch = to_ask[start : start + batch_size]
-        answers = classify([item for _, item in batch])
+    for batch, answers in _ask_all(classify, to_ask, batch_size):
         for key, item in batch:
             ids = waiting[key]
             if item.id not in answers:
@@ -198,9 +210,7 @@ def backfill_names(
         for key, row in first_row.items()
     ]
     saved = 0
-    for start in range(0, len(to_ask), batch_size):
-        batch = to_ask[start : start + batch_size]
-        answers = classify([item for _, item in batch])
+    for batch, answers in _ask_all(classify, to_ask, batch_size):
         for key, item in batch:
             if item.id in answers:
                 category, name = _split(answers[item.id])

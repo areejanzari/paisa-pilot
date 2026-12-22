@@ -16,15 +16,23 @@ import logging
 from datetime import UTC, date, datetime
 from typing import Any
 
+import anyio
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from paisa_pilot.api.deps import ChatModelDep, GatewayDep, GuardDep, TracerDep, UsageTxDep
+from paisa_pilot.api.deps import (
+    ChatModelDep,
+    GatewayDep,
+    GuardDep,
+    TracerDep,
+    UsageTx,
+    UsageTxDep,
+)
 from paisa_pilot.api.memory import count_usage, notice_json
 from paisa_pilot.chat import ChatReply, chat
 from paisa_pilot.config import get_settings
 from paisa_pilot.guardrails.intent import ModelIntentChecker
-from paisa_pilot.memory import auto_save, keep_memory, open_memory
+from paisa_pilot.memory import MemoryContext, auto_save, keep_memory, open_memory
 from paisa_pilot.storage.chat_usage import reserve_question, settle_question
 from paisa_pilot.storage.install import install_id
 from paisa_pilot.tracing import NO_TRACER
@@ -60,6 +68,44 @@ def charged_tokens(reply: ChatReply) -> tuple[int, int]:
     return used_in, used_out
 
 
+def _open(
+    usage_tx: UsageTx, conversation_id: str | None, now: datetime
+) -> tuple[str, str | None, MemoryContext]:
+    with usage_tx() as conn:
+        me = install_id(conn)
+        return me, *open_memory(conn, me, conversation_id, now)
+
+
+def _reserve(usage_tx: UsageTx, today: date, daily_tokens: int) -> bool:
+    with usage_tx() as conn:
+        return reserve_question(conn, today, HOLD_TOKENS, daily_tokens)
+
+
+def _settle_and_keep(
+    usage_tx: UsageTx,
+    today: date,
+    used_in: int,
+    used_out: int,
+    me: str,
+    conversation_id: str | None,
+    question: str,
+    reply: ChatReply,
+    now: datetime,
+) -> str:
+    with usage_tx() as conn:
+        settle_question(conn, today, used_in, used_out, HOLD_TOKENS)
+        return keep_memory(
+            conn,
+            me,
+            conversation_id,
+            question,
+            reply.answer,
+            reply.status,
+            reply.quoted_dates,
+            now,
+        )
+
+
 @router.post("/chat")
 async def post_chat(
     body: ChatIn,
@@ -80,14 +126,13 @@ async def post_chat(
     today = date.today()
     now = datetime.now(UTC)
     mode = request.app.state.mode
-    with usage_tx() as conn:
-        me = install_id(conn)  # whose memory; accounts can come later
-        conversation_id, memory = open_memory(conn, me, body.conversation_id, now)
+    me, conversation_id, memory = await anyio.to_thread.run_sync(
+        _open, usage_tx, body.conversation_id, now
+    )
     user_id = "demo" if mode == "demo" or tracer is NO_TRACER else me
     trace = tracer.start(question, user_id, [mode, "guardrail:on" if guard else "guardrail:off"])
 
-    with usage_tx() as conn:
-        reserved = reserve_question(conn, today, HOLD_TOKENS, settings.chat_daily_tokens)
+    reserved = await anyio.to_thread.run_sync(_reserve, usage_tx, today, settings.chat_daily_tokens)
     if not reserved:
         limit = LIMIT_DEMO if mode == "demo" else LIMIT_REAL
         trace.finish(limit, "limit_reached", 0, 0, 0)
@@ -119,37 +164,36 @@ async def post_chat(
         ) from error
 
     used_in, used_out = charged_tokens(reply)
-    with usage_tx() as conn:
-        settle_question(conn, today, used_in, used_out, HOLD_TOKENS)
-        conversation_id = keep_memory(
-            conn,
-            me,
-            conversation_id,
-            question,
-            reply.answer,
-            reply.status,
-            reply.quoted_dates,
-            now,
-        )
+    conversation_id = await anyio.to_thread.run_sync(
+        _settle_and_keep,
+        usage_tx,
+        today,
+        used_in,
+        used_out,
+        me,
+        conversation_id,
+        question,
+        reply,
+        now,
+    )
     trace.finish(reply.answer, reply.status, reply.attempts, used_in, used_out)
     notice = None
     if reply.suggestion is not None:  # only on a checked answer
         try:  # the answer is already paid for and stored: a saving error must not lose it
-            with usage_tx() as conn:
-                notice = await auto_save(
-                    conn,
-                    me,
-                    reply.suggestion,
-                    question,
-                    memory.facts,
-                    now,
-                    guard=guard,
-                    intent=ModelIntentChecker(model) if guard is not None else None,
-                    tracer=tracer,
-                    trace_user=user_id,
-                    tags=[mode, "memory"],
-                    record_usage=lambda i, o: count_usage(usage_tx, i, o),
-                )
+            notice = await auto_save(
+                usage_tx,
+                me,
+                reply.suggestion,
+                question,
+                memory.facts,
+                now,
+                guard=guard,
+                intent=ModelIntentChecker(model) if guard is not None else None,
+                tracer=tracer,
+                trace_user=user_id,
+                tags=[mode, "memory"],
+                record_usage=lambda i, o: count_usage(usage_tx, i, o),
+            )
         except Exception:
             logging.getLogger(__name__).exception("saving a fact failed")
             notice = None

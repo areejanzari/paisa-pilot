@@ -19,6 +19,9 @@ class Labels(BaseModel):
     labels: list[Label]
 
 
+MODEL_TIMEOUT_SECONDS = 60
+
+
 class MissingSettings(Exception):
     """The API key or model name is not set in .env."""
 
@@ -92,6 +95,10 @@ def openai_classifier() -> Classify:
 
     from langchain_openai import ChatOpenAI
 
-    chat = ChatOpenAI(model=settings.openai_model, api_key=settings.openai_api_key)
+    chat = ChatOpenAI(
+        model=settings.openai_model,
+        api_key=settings.openai_api_key,
+        timeout=MODEL_TIMEOUT_SECONDS,
+    )
     # Structured output: the reply must match Labels, so every category is from the list.
     return make_classifier(chat.with_structured_output(Labels))

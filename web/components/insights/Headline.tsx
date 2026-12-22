@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import { monthName } from "@/components/home/words";
 import { formatRupees } from "@/lib/rupees";
-import type { Paragraph, TrendMonth } from "@/lib/types";
+import type { TrendMonth } from "@/lib/types";
 import styles from "./insights.module.css";
 
-type Props = { month: TrendMonth; previous: TrendMonth | null; paragraph: Paragraph | null };
+type Props = { month: TrendMonth; previous: TrendMonth | null; children?: ReactNode };
 
 /** "up from", "down from" or "the same as": the two percent texts are read as numbers only to
  * choose the word; the sentence shows the API's own text. */
@@ -16,7 +17,7 @@ function direction(rate: string, before: string): string {
 }
 
 /** One sentence about the month, every figure from the trend, then the checked paragraph. */
-export function Headline({ month, previous, paragraph }: Props) {
+export function Headline({ month, previous, children }: Props) {
   const rate = month.savings_rate_pct;
   const before = previous?.savings_rate_pct ?? null;
   return (
@@ -35,9 +36,7 @@ export function Headline({ month, previous, paragraph }: Props) {
           </>
         )}
       </p>
-      {paragraph?.status === "checked" && paragraph.text !== null && (
-        <p className={styles.paragraph}>{paragraph.text}</p>
-      )}
+      {children}
     </div>
   );
 }

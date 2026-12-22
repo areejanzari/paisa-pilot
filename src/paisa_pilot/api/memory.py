@@ -8,6 +8,7 @@ response never says so, only the owner's trace does.
 from datetime import UTC, date, datetime
 from typing import Any
 
+import anyio
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -86,6 +87,11 @@ def count_usage(usage_tx, used_in: int, used_out: int) -> None:
         add_usage(conn, date.today(), used_in, used_out)
 
 
+def _install_id(usage_tx) -> str:
+    with usage_tx() as conn:
+        return install_id(conn)
+
+
 @router.get("/facts")
 def list_facts(conn: ConnDep) -> list[dict[str, Any]]:
     facts, _ = load_facts(conn, install_id(conn), datetime.now(UTC))
@@ -96,17 +102,16 @@ def list_facts(conn: ConnDep) -> list[dict[str, Any]]:
 async def add_fact(
     body: FactIn,
     request: Request,
-    conn: ConnDep,
     guard: GuardDep,
     model: ChatModelDep,
     tracer: TracerDep,
     usage_tx: UsageTxDep,
 ) -> dict[str, Any]:
-    me = install_id(conn)
+    me = await anyio.to_thread.run_sync(_install_id, usage_tx)
     mode = request.app.state.mode
     try:
         saved = await confirm_fact(
-            conn,
+            usage_tx,
             me,
             body.text,
             body.subject,

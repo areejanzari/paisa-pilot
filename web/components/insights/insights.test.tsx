@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import InsightsPage from "@/app/insights/page";
 import type { ApiResult } from "@/lib/api";
@@ -18,10 +18,14 @@ import type {
 import { BiggestTable } from "./BiggestTable";
 import { CategoryVsUsual } from "./CategoryVsUsual";
 import { Headline } from "./Headline";
+import { MonthParagraph } from "./MonthParagraph";
 import { MonthPicker } from "./MonthPicker";
 
 const get = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({ apiGet: get }));
+
+const read = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/client", () => ({ apiRead: read }));
 
 // ---- fixtures, Priya-like ----
 
@@ -207,6 +211,7 @@ function allRoutes(): Record<string, ApiResult<unknown>> {
   return {
     "/meta": ok(META),
     "/insights/trend?months=6": ok(TREND),
+    "/insights/summary/2026-11": ok(summary("2026-11-01", NOT_ASKED, 38)),
     "/insights/summary/2026-11?paragraph=true": ok(summary("2026-11-01", CHECKED, 38)),
     "/insights/summary/2026-10": ok(summary("2026-10-01", NOT_ASKED, 31)),
     "/insights/spending": ok(SPENDING),
@@ -224,6 +229,10 @@ beforeEach(() => {
   get.mockImplementation(
     async (path: string) => routes[path] ?? { ok: false, status: 404, detail: "not found" },
   );
+  read.mockReset();
+  read.mockImplementation(
+    async (path: string) => routes[path] ?? { ok: false, status: 404, detail: "not found" },
+  );
 });
 
 // ---- Headline ----
@@ -231,13 +240,13 @@ beforeEach(() => {
 describe("Headline", () => {
   it("test headline up and down", () => {
     const { container, rerender } = render(
-      <Headline month={NOV} previous={OCT} paragraph={null} />,
+      <Headline month={NOV} previous={OCT} />,
     );
     expect(container.querySelector("p")).toHaveTextContent(
       "You spent ₹61,200 in November and kept ₹33,800 of your ₹95,000 income. " +
         "That's 36% saved, up from 28% in October.",
     );
-    rerender(<Headline month={{ ...NOV, savings_rate_pct: "20" }} previous={OCT} paragraph={null} />);
+    rerender(<Headline month={{ ...NOV, savings_rate_pct: "20" }} previous={OCT} />);
     expect(container.querySelector("p")).toHaveTextContent(
       "That's 20% saved, down from 28% in October.",
     );
@@ -245,41 +254,72 @@ describe("Headline", () => {
 
   it("says the same when the rates match, and compares as numbers, not as text", () => {
     const { container, rerender } = render(
-      <Headline month={{ ...NOV, savings_rate_pct: "28.0" }} previous={OCT} paragraph={null} />,
+      <Headline month={{ ...NOV, savings_rate_pct: "28.0" }} previous={OCT} />,
     );
     expect(container.querySelector("p")).toHaveTextContent(
       "That's 28.0% saved, the same as 28% in October.",
     );
     // "9.5" > "28" as text, but 9.5 is lower.
-    rerender(<Headline month={{ ...NOV, savings_rate_pct: "9.5" }} previous={OCT} paragraph={null} />);
+    rerender(<Headline month={{ ...NOV, savings_rate_pct: "9.5" }} previous={OCT} />);
     expect(container.querySelector("p")).toHaveTextContent("down from 28% in October.");
   });
 
   it("test headline without previous month has no comparison", () => {
     const { container, rerender } = render(
-      <Headline month={NOV} previous={null} paragraph={null} />,
+      <Headline month={NOV} previous={null} />,
     );
     const text = () => container.querySelector("p")!.textContent!;
     expect(text()).toMatch(/That's 36% saved\.$/);
     expect(text()).not.toMatch(/up from|down from|same as/);
     // A previous month with no rate: no comparison either.
-    rerender(<Headline month={NOV} previous={{ ...OCT, savings_rate_pct: null }} paragraph={null} />);
+    rerender(<Headline month={NOV} previous={{ ...OCT, savings_rate_pct: null }} />);
     expect(text()).toMatch(/That's 36% saved\.$/);
     // No rate this month: no "saved" sentence at all.
-    rerender(<Headline month={{ ...NOV, savings_rate_pct: null }} previous={OCT} paragraph={null} />);
+    rerender(<Headline month={{ ...NOV, savings_rate_pct: null }} previous={OCT} />);
     expect(text()).toMatch(/of your ₹95,000 income\.$/);
     expect(text()).not.toMatch(/saved/);
   });
 
-  it("test paragraph only when checked", () => {
-    const { rerender } = render(<Headline month={NOV} previous={OCT} paragraph={CHECKED} />);
-    expect(screen.getByText("November was calmer than October.")).toBeInTheDocument();
+  it("shows what it is given under the sentence", () => {
+    render(
+      <Headline month={NOV} previous={OCT}>
+        <p>Extra words.</p>
+      </Headline>,
+    );
+    expect(screen.getByText("Extra words.")).toBeInTheDocument();
+  });
+});
+
+// ---- MonthParagraph ----
+
+describe("MonthParagraph", () => {
+  it("test paragraph only when checked", async () => {
+    render(<MonthParagraph month="2026-11" />);
+    expect(await screen.findByText("November was calmer than October.")).toBeInTheDocument();
+    expect(read).toHaveBeenCalledWith("/insights/summary/2026-11?paragraph=true");
+  });
+
+  it("shows nothing for a paragraph that is not checked", async () => {
     for (const status of ["not_requested", "not_configured", "failed", "dropped"] as const) {
-      rerender(
-        <Headline month={NOV} previous={OCT} paragraph={{ text: "Unchecked words.", status }} />,
-      );
-      expect(screen.queryByText("Unchecked words.")).not.toBeInTheDocument();
+      const reply = summary("2026-11-01", { text: "Unchecked words.", status }, 38);
+      routes["/insights/summary/2026-11?paragraph=true"] = ok(reply);
+      read.mockClear();
+      const { container, unmount } = render(<MonthParagraph month="2026-11" />);
+      await act(async () => {
+        await read.mock.results[0].value;
+      });
+      expect(container).toBeEmptyDOMElement();
+      unmount();
     }
+  });
+
+  it("shows nothing when the paragraph fails to load", async () => {
+    routes["/insights/summary/2026-11?paragraph=true"] = { ok: false, status: 0, detail: SERVER_DOWN };
+    const { container } = render(<MonthParagraph month="2026-11" />);
+    await act(async () => {
+      await read.mock.results[0].value;
+    });
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -398,7 +438,9 @@ describe("Insights page", () => {
   it("defaults to the newest complete month and shows every section in the mockup's order", async () => {
     await renderPage();
     expect(screen.getByRole("heading", { level: 1, name: "November 2026" })).toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith("/insights/summary/2026-11?paragraph=true");
+    expect(get).toHaveBeenCalledWith("/insights/summary/2026-11");
+    expect(get).not.toHaveBeenCalledWith("/insights/summary/2026-11?paragraph=true");
+    await screen.findByText("November was calmer than October.");
     const text = document.body.textContent!;
     const order = [
       "November 2026",
@@ -480,11 +522,14 @@ describe("Insights page", () => {
   });
 
   it("reads a month of the trend from the address", async () => {
+    routes["/insights/summary/2026-12"] = ok(summary("2026-12-01", NOT_ASKED, 5));
     routes["/insights/summary/2026-12?paragraph=true"] = ok(summary("2026-12-01", NOT_ASKED, 5));
-    routes["/insights/summary/2026-11"] = ok(summary("2026-11-01", NOT_ASKED, 38));
     await renderPage({ month: "2026-12" });
     expect(screen.getByRole("heading", { level: 1, name: "December 2026" })).toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith("/insights/summary/2026-12?paragraph=true");
+    expect(get).toHaveBeenCalledWith("/insights/summary/2026-12");
+    await waitFor(() =>
+      expect(read).toHaveBeenCalledWith("/insights/summary/2026-12?paragraph=true"),
+    );
   });
 
   it("falls back to the default for a bad or unknown month", async () => {
@@ -496,14 +541,14 @@ describe("Insights page", () => {
   });
 
   it("says when no statement covers the month", async () => {
-    delete routes["/insights/summary/2026-11?paragraph=true"];
+    delete routes["/insights/summary/2026-11"];
     await renderPage();
     expect(screen.getByText("No statements cover this month.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "November 2026" })).toBeInTheDocument();
   });
 
   it("shows the API's words when the summary fails", async () => {
-    routes["/insights/summary/2026-11?paragraph=true"] = { ok: false, status: 500, detail: SERVER_DOWN };
+    routes["/insights/summary/2026-11"] = { ok: false, status: 500, detail: SERVER_DOWN };
     await renderPage();
     expect(screen.getByRole("status")).toHaveTextContent(SERVER_DOWN);
   });
