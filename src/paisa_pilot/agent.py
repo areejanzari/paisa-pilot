@@ -235,23 +235,22 @@ def _remember(
     from paisa_pilot.memory import auto_save, notice_line
     from paisa_pilot.memory_cli import _record
 
-    with _db() as conn:
-        notice = asyncio.run(
-            auto_save(
-                conn,
-                me,
-                reply.suggestion,
-                question,
-                memory.facts,
-                now,
-                guard=guard,
-                intent=intent,
-                tracer=tracer,
-                trace_user=_user_id(tracer),
-                tags=[get_mode(), "memory"],
-                record_usage=_record,
-            )
+    notice = asyncio.run(
+        auto_save(
+            _db,
+            me,
+            reply.suggestion,
+            question,
+            memory.facts,
+            now,
+            guard=guard,
+            intent=intent,
+            tracer=tracer,
+            trace_user=_user_id(tracer),
+            tags=[get_mode(), "memory"],
+            record_usage=_record,
         )
+    )
     if notice is None:
         return None
     line = notice_line(notice)

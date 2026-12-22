@@ -42,28 +42,28 @@ def save(fact: str, subject: str, replaces: int | None = None) -> int:
     guard, mode = get_guard(), get_mode()
     with _db() as conn:
         me = install_id(conn)
-        try:
-            asyncio.run(
-                confirm_fact(
-                    conn,
-                    me,
-                    fact,
-                    subject,
-                    replaces,
-                    datetime.now(UTC),
-                    guard=guard,
-                    intent=_intent() if guard is not None else None,
-                    tracer=get_tracer(),
-                    trace_user="demo" if mode == "demo" else me,
-                    tags=[mode, "memory"],
-                    record_usage=_record,
-                )
+    try:
+        asyncio.run(
+            confirm_fact(
+                _db,
+                me,
+                fact,
+                subject,
+                replaces,
+                datetime.now(UTC),
+                guard=guard,
+                intent=_intent() if guard is not None else None,
+                tracer=get_tracer(),
+                trace_user="demo" if mode == "demo" else me,
+                tags=[mode, "memory"],
+                record_usage=_record,
             )
-        except (FactError, NotSaved) as error:
-            print(error)
-            return 1
-        finally:
-            flush_tracer()
+        )
+    except (FactError, NotSaved) as error:
+        print(error)
+        return 1
+    finally:
+        flush_tracer()
     print("Saved.")
     return 0
 

@@ -8,6 +8,7 @@ import { monthName, shiftMonth } from "@/components/home/words";
 import { BiggestTable } from "@/components/insights/BiggestTable";
 import { CategoryVsUsual } from "@/components/insights/CategoryVsUsual";
 import { Headline } from "@/components/insights/Headline";
+import { MonthParagraph } from "@/components/insights/MonthParagraph";
 import { MonthPicker } from "@/components/insights/MonthPicker";
 import styles from "@/components/insights/insights.module.css";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -19,7 +20,6 @@ import { formatRupees } from "@/lib/rupees";
 import type {
   Meta,
   MonthlySummary,
-  MonthlySummaryReply,
   RecurringReport,
   SpendingMonth,
   Trend,
@@ -266,7 +266,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
   const at = months.indexOf(chosen);
   const key = chosen.month.slice(0, 7);
   const [summary, before, spending, subscriptions] = await Promise.all([
-    apiGet<MonthlySummaryReply>(`/insights/summary/${key}?paragraph=true`),
+    apiGet<MonthlySummary>(`/insights/summary/${key}`),
     apiGet<MonthlySummary>(`/insights/summary/${shiftMonth(key, -1)}`),
     apiGet<SpendingMonth>("/insights/spending"),
     apiGet<RecurringReport>("/insights/subscriptions"),
@@ -294,11 +294,9 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
   return (
     <div className={styles.page}>
       {picker}
-      <Headline
-        month={chosen}
-        previous={at > 0 ? months[at - 1] : null}
-        paragraph={summary.data.paragraph}
-      />
+      <Headline month={chosen} previous={at > 0 ? months[at - 1] : null}>
+        <MonthParagraph key={key} month={key} />
+      </Headline>
       <div className={styles.grid}>
         <div className={styles.wide}>
           <SpentEachMonth months={months} chosen={chosen} />
